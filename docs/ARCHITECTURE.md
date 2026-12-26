@@ -36,16 +36,33 @@ This is a translation layer for the console's drawing format. It decodes the pac
 4 MB texture memory, because the game writes textures in one format and reads them in another. No processor is
 interpreted and no emulator code is used. Drawing happens at any resolution (`render_scale`).
 
-## Threads
+## Resolution, wide view and pictures in between
 
+- **Recorded pictures.** `scene.cpp` turns the game's drawing into a `Frame`: a list of steps with their vertices.
+  `render_d3d11.cpp` draws it at any size, and as often as needed.
+- **Wide view.** The engine sets its perspective in two functions (`0x175DD0`, `0x2D2D70`). `hle_frustum` widens left
+  and right before they run, so the engine's own visibility tests follow. The height of the view does not change. Flat
+  things (HUD, text) keep their shape: groups stay on their side, full-width ones are stretched. Menu and credits are
+  composed for 4:3 and stay so. Beyond 32:15 the engine would leave out objects at the sides, so the view stops there.
+- **Pictures in between.** The game always runs at 59.94 steps per second; nothing goes faster. Each packet of the
+  vertex program comes with its object's matrix. Objects are recognised in the next picture by their texture
+  coordinates, and the matrix that takes one picture back to the other is applied by degrees. Things that cannot be
+  recognised follow the camera; cuts are not blended. The view is drawn 6% larger and cropped, so that turning the
+  camera uncovers no empty edges. Poses, particles and the HUD still change 60 times per second.
+- **Delay.** When the console puts a picture on screen the game has already finished the next one. The port shows that
+  one, a picture earlier than the console. Pictures in between need to wait for the following one, which gives this back.
+
+## Threads
 On the console the processor, the vertex unit and the drawing chip work side by side, and the game waits for a signal
-when a transfer ends. The port keeps that contract with three threads, each strictly in order:
+when a transfer ends. The port keeps that contract with separate threads, each strictly in order:
 
 1. the translated game, sound and input;
 2. vertex programs (`frontend.cpp`);
-3. drawing packets, textures and Direct3D (`scene.cpp`, `render_d3d11.cpp`).
+3. drawing packets, textures and Direct3D (`scene.cpp`, `render_d3d11.cpp`);
+4. above 60 pictures per second, one more that draws and presents in step with the screen.
 
-The game learns that a transfer ended only when it really has. Tests in virtual time (`PK_SPEED=0`) use one thread, so
+The data of a transfer is copied when it starts, because the game sometimes reuses the memory
+at once. The game learns that a transfer ended only when it really has. Tests in virtual time (`PK_SPEED=0`) use one thread, so
 that the same input always gives the same run. `PK_ONE_THREAD=1` does it at normal speed, to look for ordering faults.
 
 Vertex programs are translated twice: a fast version that starts only at known places, and a complete one that can start
@@ -63,4 +80,3 @@ anywhere. The fast one hands over to the complete one when needed, so a missing 
 
 - `PKGame.exe` and a separate launcher exchanging settings through `config/` and process exit codes.
 - Mod loading at the disc service: a file request is first resolved against enabled mods.
-- Widescreen and picture rates above 60.

@@ -88,7 +88,10 @@ void hle_play_video(Ctx& c) {
         rgba.resize(v.shown_width * v.shown_height);
         Mpeg2::to_rgba(*p, v.width, v.shown_width, v.shown_height, rgba.data());
         gfx_finish();
-        render_present_image(v.shown_width, v.shown_height, rgba.data());
+        Frame f;
+        f.image = std::move(rgba); f.image_w = v.shown_width; f.image_h = v.shown_height;
+        f.time = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        render_submit(std::move(f));
     }
     sound_video(nullptr, 0);
     scene_hold(false);

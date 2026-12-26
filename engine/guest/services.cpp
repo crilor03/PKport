@@ -1,5 +1,7 @@
 // Native replacements for the device services the game reaches through RPC.
+#include "render.h"
 #include "runtime.h"
+#include "scene.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -8,6 +10,7 @@
 #include <string>
 #include <vector>
 
+static bool g_flat_map = true;                   // menu and credits are composed for a 4:3 screen
 static void (*g_on_text)(const std::string&);
 void services_on_text(void (*fn)(const std::string&)) { g_on_text = fn; }
 namespace {
@@ -226,6 +229,11 @@ void hle_printf(Ctx& c) {
         o += b;
         a++;
     }
+    if (size_t at = o.find("load area : GAMEBIN\\"); at != std::string::npos && !o.ends_with("fix\n") && !o.ends_with("fix")) {
+        std::string map = o.substr(o.find_last_of('\\') + 1);
+        for (char& ch : map) ch = (char)toupper((u8)ch);
+        g_flat_map = map.starts_with("MAP1") || map.starts_with("CREDITS");
+    }
     if (g_on_text) g_on_text(o);
     printf("game: %s%s", o.c_str(), o.empty() || o.back() != '\n' ? "\n" : "");
     ret(c, (s64)o.size());
@@ -247,4 +255,13 @@ void hle_rpc_call(Ctx& c) {
     }
     complete(c, fn, param);
     ret(c, 0);
+}
+
+// Before the engine sets its perspective: left, right, bottom, top are widened here, so that its own
+// tests of what is in view follow.
+void hle_frustum(Ctx& c) {
+    const float wide = g_flat_map ? 1 : render_widening(), margin = render_margin();
+    c.f[12].f *= wide * (1 + margin); c.f[13].f *= wide * (1 + margin);
+    c.f[14].f *= 1 + margin; c.f[15].f *= 1 + margin;
+    scene_view(wide, margin);
 }

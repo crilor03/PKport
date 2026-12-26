@@ -1,12 +1,21 @@
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <timeapi.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <dxgi1_4.h>
@@ -25,13 +34,19 @@ template <class T> struct Com {
     T** put() { if (p) p->Release(); p = nullptr; return &p; }
     explicit operator bool() const { return p; }
 };
-constexpr u32 kTargetHeight = 512, kVertices = 65536;
+constexpr u32 kTargetHeight = 512;
 
 Com<ID3D11Device> dev;
 Com<ID3D11DeviceContext> ctx;
 Com<IDXGISwapChain1> swap;
 Com<ID3D11RenderTargetView> back;
-u32 g_scale = 2, g_win_w, g_win_h;
+PictureOptions g_options;
+std::atomic<float> g_screen_rate{60};
+Com<IDXGIDevice1> g_device1;
+std::atomic<u32> g_win_w{0}, g_win_h{0};
+float g_sx = 1, g_sy = 1;                   // pixels per console pixel
+std::mutex g_gpu;                           // the context, the targets and the window buffers
+std::mutex g_image_lock;
 
 struct Image { Com<ID3D11ShaderResourceView> view; u32 w = 0, h = 0; u64 used = 0; };
 struct Target {
@@ -44,24 +59,25 @@ struct Depth { Com<ID3D11DepthStencilView> view; u32 width = 0; };
 std::unordered_map<u64, Image> g_images;
 std::map<u32, Target> g_targets;
 std::map<std::pair<u32, u32>, Depth> g_depths;
-u64 g_frame, g_draws;
+std::atomic<u64> g_frame{0};
 
 Com<ID3D11VertexShader> vs, screen_vs;
 Com<ID3D11PixelShader> ps, screen_ps, effect_ps;
 Com<ID3D11InputLayout> layout;
-Com<ID3D11Buffer> vertices, constants;
+Com<ID3D11Buffer> constants, motions;
+Com<ID3D11ShaderResourceView> motions_view;
+u32 g_motion_room;
 Com<ID3D11RasterizerState> raster;
 std::map<u32, Com<ID3D11BlendState>> g_blends;
 std::map<u32, Com<ID3D11DepthStencilState>> g_depth_states;
 Com<ID3D11SamplerState> g_samplers[8];
-u32 g_vertex_at;
 
 struct Constants {
     float screen[2], uv[2];
     float alpha_ref, alpha0, alpha1, premultiply;
     float fog_color[3], constant_factor;
     u32 texturing, alpha_test, dest_alpha_test, flags;
-    float target_size[2], pad[2];
+    float target_size[2], pad[2];           // keeps the size a multiple of 16
 };
 
 const char* kShader = R"(
@@ -71,19 +87,31 @@ cbuffer C : register(b0) {
     uint texturing, alpha_test, dest_test, flags; float2 target_size, pad;
 };
 Texture2D tex : register(t0); Texture2D dest : register(t1); SamplerState smp : register(s0);
-struct V { float3 pos : P; float4 color : C; float4 stqf : T; };
-struct I { float4 pos : SV_Position; noperspective float4 color : C; noperspective float4 stqf : T; };
+struct Move { row_major float4x4 m; float4 pad; };
+StructuredBuffer<Move> moves : register(t2);
+struct V { float3 pos : P; float4 color : C; float4 stqf : T; uint motion : M; };
+struct I { float4 pos : SV_Position; noperspective float4 color : C; noperspective float fog : F; float3 stq : T; };
 I vmain(V v) {
     I o;
-    o.pos = float4(v.pos.x * screen.x - 1, 1 - v.pos.y * screen.y, v.pos.z, 1);
-    o.color = v.color * (255.0 / 128.0); o.stqf = v.stqf;
+    o.color = v.color * (255.0 / 128.0); o.fog = v.stqf.w;
+    float3 at = v.pos;
+    o.stq = v.stqf.xyz;
+    if ((flags & 32) && v.motion) {         // where this point is at the moment being drawn
+        float w = 1 / v.stqf.z;
+        float4 p = mul(moves[v.motion].m, float4(v.pos, 1) * w);
+        if (p.w * w > 0) {                  // points behind the eye exist too, and stay behind it as on the console
+            at = p.xyz / p.w;
+            o.stq = float3(v.stqf.xy * w, 1) / p.w;
+        }
+    }
+    o.pos = float4(at.x * screen.x - 1, 1 - at.y * screen.y, at.z, 1);
     return o;
 }
 struct O { float4 color : SV_Target0; float4 factor : SV_Target1; };
 O pmain(I i) {
     float4 c = i.color;
     if (texturing) {
-        float2 uv = i.stqf.xy / i.stqf.z * uvmul;
+        float2 uv = i.stq.xy / i.stq.z * uvmul;
         float4 t = tex.Sample(smp, uv);
         if (texturing == 1) t.a *= 255.0 / 128.0;
         else if (texturing == 3) t.a = (flags & 8) && !any(t.rgb) ? 0 : alpha0;
@@ -99,7 +127,7 @@ O pmain(I i) {
         bool set = dest.Load(int3(i.pos.xy, 0)).a >= 0.5;
         if (set != (dest_test == 2)) discard;
     }
-    if (flags & 4) c.rgb = lerp(fog_color, c.rgb, i.stqf.w);
+    if (flags & 4) c.rgb = lerp(fog_color, c.rgb, i.fog);
     O o;
     float f = constant_factor >= 0 ? constant_factor : c.a;
     o.color = float4(c.rgb * premul * ((flags & 16) ? c.a : 1), min(c.a, 1));
@@ -139,12 +167,13 @@ Com<ID3D11ShaderResourceView> make_image(u32 w, u32 h, const u32* rgba) {
     if (check(dev->CreateTexture2D(&d, &s, t.put()), "image")) check(dev->CreateShaderResourceView(t.p, nullptr, v.put()), "image view");
     return v;
 }
+u32 px(u32 console, float scale) { return std::max(1u, (u32)std::lround(console * scale)); }
 Target& target(u32 id, u32 width) {
     auto it = g_targets.find(id);
     if (it != g_targets.end() && it->second.width >= width) return it->second;
     Target t;
     t.width = width ? width : 64;
-    D3D11_TEXTURE2D_DESC d{t.width * g_scale, kTargetHeight * g_scale, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, {1, 0}, D3D11_USAGE_DEFAULT,
+    D3D11_TEXTURE2D_DESC d{px(t.width, g_sx), px(kTargetHeight, g_sy), 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, {1, 0}, D3D11_USAGE_DEFAULT,
                            D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, 0, 0};
     check(dev->CreateTexture2D(&d, nullptr, t.tex.put()), "target");
     check(dev->CreateRenderTargetView(t.tex.p, nullptr, t.rtv.put()), "target view");
@@ -159,7 +188,7 @@ Target& target(u32 id, u32 width) {
 ID3D11DepthStencilView* depth(u32 id, u32 width) {
     Depth& d = g_depths[{id, width}];
     if (!d.view) {
-        D3D11_TEXTURE2D_DESC t{width * g_scale, kTargetHeight * g_scale, 1, 1, DXGI_FORMAT_D32_FLOAT, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL, 0, 0};
+        D3D11_TEXTURE2D_DESC t{px(width, g_sx), px(kTargetHeight, g_sy), 1, 1, DXGI_FORMAT_D32_FLOAT, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL, 0, 0};
         Com<ID3D11Texture2D> x;
         check(dev->CreateTexture2D(&t, nullptr, x.put()), "depth");
         check(dev->CreateDepthStencilView(x.p, nullptr, d.view.put()), "depth view");
@@ -167,7 +196,22 @@ ID3D11DepthStencilView* depth(u32 id, u32 width) {
     }
     return d.view.p;
 }
-ID3D11BlendState* blend(const DrawState& s) {
+void area(float wide, float& w, float& h) {     // the part of the window the picture fills
+    w = (float)g_win_w; h = (float)g_win_h;
+    const float aspect = 4.0f / 3 * wide;
+    if (w > h * aspect) w = h * aspect; else h = w / aspect;
+}
+void choose_size(float wide) {                  // new surfaces when the wanted resolution changes
+    float x = g_options.scale * wide, y = g_options.scale, w, h;
+    if (!g_options.scale) {
+        if (g_win_w && g_win_h) { area(wide, w, h); x = w / 640; y = h / 448; } else { x = wide; y = 1; }
+    }
+    x = std::clamp(x, 0.25f, 12.0f); y = std::clamp(y, 0.25f, 12.0f);
+    if (std::fabs(x - g_sx) < 1e-3f && std::fabs(y - g_sy) < 1e-3f) return;
+    g_sx = x; g_sy = y;
+    ctx->OMSetRenderTargets(0, nullptr, nullptr);
+    g_targets.clear(); g_depths.clear();
+}ID3D11BlendState* blend(const DrawState& s) {
     u32 key = (u32)s.src | (u32)s.dst << 4 | (u32)s.op << 8 | (u32)s.write_mask << 12;
     auto& b = g_blends[key];
     if (!b) {
@@ -221,15 +265,16 @@ void make_back() {
     if (check(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)t.put()), "window buffer"))
         check(dev->CreateRenderTargetView(t.p, nullptr, back.put()), "window view");
 }
-void show(ID3D11ShaderResourceView* view, float u, float v) {
+std::atomic<u64> g_presented{0};
+void show(ID3D11ShaderResourceView* view, float u, float v, float wide, bool wait) {
     if (!swap || !back) return;
     float black[4] = {0, 0, 0, 1};
     ID3D11ShaderResourceView* none[2] = {};
     ctx->PSSetShaderResources(0, 2, none);
     ctx->OMSetRenderTargets(1, &back.p, nullptr);
     ctx->ClearRenderTargetView(back.p, black);
-    float w = (float)g_win_w, h = (float)g_win_h;      // the game is always shown as 4:3
-    if (w * 3 > h * 4) w = h * 4 / 3; else h = w * 3 / 4;
+    float w, h;
+    area(wide, w, h);
     D3D11_VIEWPORT vp{(g_win_w - w) / 2, (g_win_h - h) / 2, w, h, 0, 1};
     D3D11_RECT all{0, 0, (LONG)g_win_w, (LONG)g_win_h};
     ctx->RSSetViewports(1, &vp);
@@ -250,7 +295,8 @@ void show(ID3D11ShaderResourceView* view, float u, float v) {
     ctx->OMSetDepthStencilState(nullptr, 0);
     ctx->Draw(4, 0);
     ctx->PSSetShaderResources(0, 1, none);
-    swap->Present(0, 0);
+    swap->Present(wait ? 1 : 0, 0);
+    g_presented++;
 }
 
 u32 crc(const u8* p, size_t n, u32 c) {
@@ -290,73 +336,61 @@ bool write_png(const char* path, u32 w, u32 h, const std::vector<u8>& rgb) {
     fclose(f);
     return true;
 }
-} // namespace
 
-bool render_open(void* window, u32 width, u32 height, u32 scale) {
-    g_scale = scale ? scale : 1;
-    D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
-    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, &level, 1, D3D11_SDK_VERSION, dev.put(), nullptr, ctx.put())) &&
-        !check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &level, 1, D3D11_SDK_VERSION, dev.put(), nullptr, ctx.put()), "Direct3D 11"))
-        return false;
-    if (window) {
-        Com<IDXGIDevice> dx; Com<IDXGIAdapter> ad; Com<IDXGIFactory2> fa;
-        dev->QueryInterface(__uuidof(IDXGIDevice), (void**)dx.put());
-        dx->GetAdapter(ad.put());
-        ad->GetParent(__uuidof(IDXGIFactory2), (void**)fa.put());
-        DXGI_SWAP_CHAIN_DESC1 d{};
-        d.Width = g_win_w = width; d.Height = g_win_h = height;
-        d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc = {1, 0};
-        d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount = 3; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-        if (!check(fa->CreateSwapChainForHwnd(dev.p, (HWND)window, &d, nullptr, nullptr, swap.put()), "swap chain")) return false;
-        fa->MakeWindowAssociation((HWND)window, DXGI_MWA_NO_ALT_ENTER);
-        make_back();
+// --- drawing a recorded picture ----------------------------------------------
+struct Loaded { Frame f; Com<ID3D11Buffer> vertices; Com<ID3D11ShaderResourceView> image; double before = 0; };
+
+void load(Loaded& l) {
+    Frame& f = l.f;
+    if (!f.image.empty()) { l.image = make_image(f.image_w, f.image_h, f.image.data()); return; }
+    if (f.vertices.empty()) return;
+    D3D11_BUFFER_DESC d{(UINT)(f.vertices.size() * sizeof(Vertex)), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER, 0, 0, 0};
+    D3D11_SUBRESOURCE_DATA v{f.vertices.data(), 0, 0};
+    check(dev->CreateBuffer(&d, &v, l.vertices.put()), "vertices");
+}
+
+// t = 0 is where the previous picture left things, 1 is this picture.
+void set_motions(const Frame& f, float t) {
+    const u32 n = (u32)f.motions.size();
+    if (n > g_motion_room) {
+        g_motion_room = n + n / 2 + 64;
+        D3D11_BUFFER_DESC d{g_motion_room * (UINT)sizeof(Motion), D3D11_USAGE_DYNAMIC, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_WRITE,
+                            D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(Motion)};
+        check(dev->CreateBuffer(&d, nullptr, motions.put()), "motions");
+        check(dev->CreateShaderResourceView(motions.p, nullptr, motions_view.put()), "motions view");
     }
-    Com<ID3DBlob> a, b, c, d, fx;
-    if (!compile("vmain", "vs_5_0", a) || !compile("pmain", "ps_5_0", b) || !compile("svmain", "vs_5_0", c) || !compile("spmain", "ps_5_0", d) || !compile("emain", "ps_5_0", fx)) return false;
-    dev->CreateVertexShader(a->GetBufferPointer(), a->GetBufferSize(), nullptr, vs.put());
-    dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, ps.put());
-    dev->CreateVertexShader(c->GetBufferPointer(), c->GetBufferSize(), nullptr, screen_vs.put());
-    dev->CreatePixelShader(d->GetBufferPointer(), d->GetBufferSize(), nullptr, screen_ps.put());
-    dev->CreatePixelShader(fx->GetBufferPointer(), fx->GetBufferSize(), nullptr, effect_ps.put());
-    D3D11_INPUT_ELEMENT_DESC in[] = {{"P", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
-                                     {"C", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
-                                     {"T", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0}};
-    if (!check(dev->CreateInputLayout(in, 3, a->GetBufferPointer(), a->GetBufferSize(), layout.put()), "vertex layout")) return false;
-    D3D11_BUFFER_DESC v{kVertices * sizeof(Vertex), D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0};
-    D3D11_BUFFER_DESC k{sizeof(Constants), D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0};
-    D3D11_RASTERIZER_DESC r{};
-    r.FillMode = D3D11_FILL_SOLID; r.CullMode = D3D11_CULL_NONE; r.ScissorEnable = TRUE; r.DepthClipEnable = FALSE;
-    return check(dev->CreateBuffer(&v, nullptr, vertices.put()), "vertex buffer") && check(dev->CreateBuffer(&k, nullptr, constants.put()), "constants") &&
-           check(dev->CreateRasterizerState(&r, raster.put()), "rasterizer");
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (FAILED(ctx->Map(motions.p, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return;
+    Motion* out = (Motion*)m.pData;
+    const float k = 1 + f.margin;
+    for (u32 i = 0; i < n; i++) {
+        float a[16], cx = f.motions[i].cx, cy = f.motions[i].cy;
+        for (u32 j = 0; j < 16; j++) a[j] = (1 - t) * f.motions[i].m[j] + (j % 5 == 0 ? t : 0);
+        for (u32 j = 0; j < 4; j++) {       // the margin is pushed outside the picture
+            a[j] = k * a[j] + (1 - k) * cx * a[12 + j];
+            a[4 + j] = k * a[4 + j] + (1 - k) * cy * a[12 + j];
+        }
+        memcpy(out[i].m, a, sizeof a);
+    }
+    ctx->Unmap(motions.p, 0);
 }
-bool render_ready() { return (bool)dev; }
-void render_resize(u32 w, u32 h) {
-    if (!swap || !w || !h || (w == g_win_w && h == g_win_h)) return;
-    ctx->OMSetRenderTargets(0, nullptr, nullptr);
-    back = {};
-    g_win_w = w; g_win_h = h;
-    check(swap->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0), "window resize");
-    make_back();
-}
-bool render_has_image(u64 key) { auto it = g_images.find(key); if (it == g_images.end()) return false; it->second.used = g_frame; return true; }
-void render_add_image(u64 key, u32 w, u32 h, const u32* rgba) { if (dev) g_images[key] = {make_image(w, h, rgba), w, h, g_frame}; }
-bool render_has_target(u32 id) { return g_targets.count(id); }
 
-void render_draw(const DrawState& s, const Vertex* v, u32 count) {
-    if (!dev || !count) return;
-    for (; count > kVertices; v += kVertices / 3 * 3, count -= kVertices / 3 * 3) render_draw(s, v, kVertices / 3 * 3);
-    g_draws++;
+void draw(const Loaded& l, const Frame::Step& step, bool moving) {
+    const DrawState& s = step.state;
     Target& t = target(s.target, s.target_width);
     ID3D11ShaderResourceView* views[2] = {};
     ctx->PSSetShaderResources(0, 2, views);
     Constants c{};
     c.screen[0] = 2.0f / t.width; c.screen[1] = 2.0f / kTargetHeight;
     c.uv[0] = c.uv[1] = 1;
+    Com<ID3D11ShaderResourceView> image;
     if (s.texturing == Texturing::Image) {
+        std::lock_guard lock(g_image_lock);
         auto it = g_images.find(s.texture);
         if (it == g_images.end()) return;
         it->second.used = g_frame;
-        views[0] = it->second.view.p;
+        image = it->second.view;
+        views[0] = image.p;
     } else if (s.texturing != Texturing::None) {
         auto it = g_targets.find((u32)s.texture);
         if (it == g_targets.end()) return;
@@ -370,20 +404,13 @@ void render_draw(const DrawState& s, const Vertex* v, u32 count) {
     memcpy(c.fog_color, s.fog_color, sizeof c.fog_color);
     c.constant_factor = s.constant_factor;
     c.texturing = (u32)s.texturing; c.alpha_test = s.alpha_test; c.dest_alpha_test = s.dest_alpha_test;
-    c.flags = s.decal | s.texture_alpha << 1 | s.fog << 2 | s.alpha_zero_if_black << 3 | s.premultiply_alpha << 4;
+    c.flags = s.decal | s.texture_alpha << 1 | s.fog << 2 | s.alpha_zero_if_black << 3 | s.premultiply_alpha << 4 | moving << 5;
     set_constants(c);
 
-    bool wrap = g_vertex_at + count > kVertices;
-    if (wrap) g_vertex_at = 0;
-    D3D11_MAPPED_SUBRESOURCE m;
-    if (FAILED(ctx->Map(vertices.p, 0, wrap ? D3D11_MAP_WRITE_DISCARD : D3D11_MAP_WRITE_NO_OVERWRITE, 0, &m))) return;
-    memcpy((Vertex*)m.pData + g_vertex_at, v, count * sizeof(Vertex));
-    ctx->Unmap(vertices.p, 0);
-
     ctx->OMSetRenderTargets(1, &t.rtv.p, depth(s.depth, t.width));
-    D3D11_VIEWPORT vp{0, 0, (float)t.width * g_scale, (float)kTargetHeight * g_scale, 0, 1};
-    LONG k = (LONG)g_scale;
-    D3D11_RECT sc{s.scissor[0] * k, s.scissor[1] * k, s.scissor[2] * k, s.scissor[3] * k};
+    D3D11_VIEWPORT vp{0, 0, (float)px(t.width, g_sx), (float)px(kTargetHeight, g_sy), 0, 1};
+    auto edge = [](s32 v, float k) { return (LONG)std::lround(v * k); };
+    D3D11_RECT sc{edge(s.scissor[0], g_sx), edge(s.scissor[1], g_sy), edge(s.scissor[2], g_sx), edge(s.scissor[3], g_sy)};
     ctx->RSSetViewports(1, &vp);
     ctx->RSSetScissorRects(1, &sc);
     ctx->RSSetState(raster.p);
@@ -391,43 +418,28 @@ void render_draw(const DrawState& s, const Vertex* v, u32 count) {
     ctx->OMSetDepthStencilState(depth_state(s), 0);
     UINT stride = sizeof(Vertex), offset = 0;
     ctx->IASetInputLayout(layout.p);
-    ctx->IASetVertexBuffers(0, 1, &vertices.p, &stride, &offset);
+    ctx->IASetVertexBuffers(0, 1, &l.vertices.p, &stride, &offset);
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     ctx->VSSetShader(vs.p, nullptr, 0);
     ctx->PSSetShader(ps.p, nullptr, 0);
     ctx->VSSetConstantBuffers(0, 1, &constants.p);
     ctx->PSSetConstantBuffers(0, 1, &constants.p);
+    ctx->VSSetShaderResources(2, 1, &motions_view.p);
     ID3D11SamplerState* sm = sampler(s.wrap_s, s.wrap_t, s.linear);
     ctx->PSSetSamplers(0, 1, &sm);
     ctx->PSSetShaderResources(0, 2, views);
-    ctx->Draw(count, g_vertex_at);
-    g_vertex_at += count;
+    ctx->Draw(step.count, step.first);
 }
-
-void render_load_target(u32 id, u32 width, u32 w, u32 h, const u32* rgba, u32 x, u32 y) {
-    if (!dev) return;
-    u64 key = ~0ull;
-    g_images[key] = {make_image(w, h, rgba), w, h, g_frame};
-    DrawState s;
-    s.target = id; s.target_width = width; s.depth = ~0u; s.depth_write = false;
-    s.texturing = Texturing::Image; s.texture = key; s.linear = false; s.decal = s.texture_alpha = true;
-    s.wrap_s = s.wrap_t = false;
-    s.scissor[2] = (s32)width; s.scissor[3] = kTargetHeight;
-    Vertex q[6];
-    static const u8 cx[6] = {0, 1, 0, 1, 1, 0}, cy[6] = {0, 0, 1, 0, 1, 1};
-    for (int i = 0; i < 6; i++) q[i] = {(float)(x + cx[i] * w), (float)(y + cy[i] * h), 0, {128, 128, 128, 128}, (float)cx[i], (float)cy[i], 1, 1};
-    render_draw(s, q, 6);
-}
-void render_effect(u32 id, Effect e) {
+void effect(u32 id, Effect e) {
     auto it = g_targets.find(id);
-    if (!dev || it == g_targets.end()) return;
+    if (it == g_targets.end()) return;
     Target& t = it->second;
     ID3D11ShaderResourceView* none[2] = {};
     ctx->PSSetShaderResources(0, 2, none);
     ctx->CopyResource(t.copy.p, t.tex.p);
     ctx->OMSetRenderTargets(1, &t.rtv.p, nullptr);
-    D3D11_VIEWPORT vp{0, 0, (float)t.width * g_scale, (float)kTargetHeight * g_scale, 0, 1};
-    D3D11_RECT all{0, 0, (LONG)(t.width * g_scale), (LONG)(kTargetHeight * g_scale)};
+    D3D11_VIEWPORT vp{0, 0, (float)px(t.width, g_sx), (float)px(kTargetHeight, g_sy), 0, 1};
+    D3D11_RECT all{0, 0, (LONG)px(t.width, g_sx), (LONG)px(kTargetHeight, g_sy)};
     ctx->RSSetViewports(1, &vp);
     ctx->RSSetScissorRects(1, &all);
     Constants c{};
@@ -446,24 +458,151 @@ void render_effect(u32 id, Effect e) {
     ctx->Draw(4, 0);
     ctx->PSSetShaderResources(0, 1, none);
 }
-void render_present(u32 id, u32 height) {
-    g_frame++;
-    if (dev && g_frame % 120 == 0) std::erase_if(g_images, [](auto& i) { return i.second.used + 600 < g_frame; });
-    auto it = g_targets.find(id);
-    if (it != g_targets.end()) show(it->second.srv.p, 639.0f / it->second.width, (height - 1.0f) / kTargetHeight);
+void play(const Loaded& l, float t, bool wait) {
+    std::lock_guard lock(g_gpu);
+    const Frame& f = l.f;
+    if (l.image) return show(l.image.p, 1, 1, 1, wait);
+    choose_size(f.wide);
+    if (f.still) t = 1;
+    const bool moving = t < 1 || f.margin > 0;
+    if (moving) set_motions(f, t);
+    for (auto& s : f.steps) if (s.effect) effect(s.state.target, s.which); else if (l.vertices) draw(l, s, moving);
+    auto it = g_targets.find(f.shown);
+    if (it != g_targets.end()) show(it->second.srv.p, 639.0f / it->second.width, (f.height - 1.0f) / kTargetHeight, f.wide, wait);
 }
-void render_present_image(u32 w, u32 h, const u32* rgba) {
-    g_frame++;
-    if (!dev || !swap) return;
-    auto v = make_image(w, h, rgba);
-    if (v) show(v.p, 1, 1);
+
+// --- pictures in between -----------------------------------------------------
+// The game makes 59.94 pictures per second. A separate thread shows them a little later than they were
+// made, so that the next one is already known, and draws each at the exact moment the screen refreshes.
+std::atomic<bool> g_between{false};
+std::mutex g_queue_lock;
+std::condition_variable g_queue_signal;
+std::deque<std::shared_ptr<Loaded>> g_queue;
+std::shared_ptr<Loaded> g_last;
+double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+void presenter() {
+    timeBeginPeriod(1);
+    std::shared_ptr<Loaded> now;
+    double next = 0;
+    bool finished = false;                      // the current picture has been shown complete
+    for (;;) {
+        const double delay = 1 / 59.94 + 0.004;
+        {
+            std::unique_lock l(g_queue_lock);
+            if (finished || !now) g_queue_signal.wait(l, [] { return !g_queue.empty(); });
+            const double at = seconds() - delay;
+            while (!g_queue.empty() && (!now || now->f.time < at)) { now = g_queue.front(); g_queue.pop_front(); finished = false; }
+        }
+        const double span = now->f.time - now->before, at = seconds() - delay;
+        float t = span > 0 && span < 0.1 ? (float)std::clamp((at - now->before) / span, 0.0, 1.0) : 1;
+        const bool paced = g_options.rate < g_screen_rate - 1 || !g_options.vsync;
+        play(*now, t, !paced);
+        finished = t >= 1 || now->f.still;
+        if (!paced) continue;
+        next = std::max(next + 1 / (double)g_options.rate, seconds() - 0.05);
+        while (seconds() < next) std::this_thread::sleep_for(std::chrono::microseconds(next - seconds() > 0.002 ? 1000 : 100));
+    }
 }
+} // namespace
+
+bool render_open(void* window, u32 width, u32 height, const PictureOptions& options) {
+    g_options = options;
+    D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, &level, 1, D3D11_SDK_VERSION, dev.put(), nullptr, ctx.put())) &&
+        !check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &level, 1, D3D11_SDK_VERSION, dev.put(), nullptr, ctx.put()), "Direct3D 11"))
+        return false;
+    if (window) {
+        Com<IDXGIDevice> dx; Com<IDXGIAdapter> ad; Com<IDXGIFactory2> fa;
+        dev->QueryInterface(__uuidof(IDXGIDevice), (void**)dx.put());
+        dx->GetAdapter(ad.put());
+        ad->GetParent(__uuidof(IDXGIFactory2), (void**)fa.put());
+        DXGI_SWAP_CHAIN_DESC1 d{};
+        g_win_w = d.Width = width; g_win_h = d.Height = height;
+        d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc = {1, 0};
+        d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount = 3; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        if (!check(fa->CreateSwapChainForHwnd(dev.p, (HWND)window, &d, nullptr, nullptr, swap.put()), "swap chain")) return false;
+        fa->MakeWindowAssociation((HWND)window, DXGI_MWA_NO_ALT_ENTER);
+        dx->QueryInterface(__uuidof(IDXGIDevice1), (void**)g_device1.put());
+        if (g_device1) g_device1->SetMaximumFrameLatency(1);
+        make_back();
+    }
+    Com<ID3DBlob> a, b, c, d, fx;
+    if (!compile("vmain", "vs_5_0", a) || !compile("pmain", "ps_5_0", b) || !compile("svmain", "vs_5_0", c) || !compile("spmain", "ps_5_0", d) || !compile("emain", "ps_5_0", fx)) return false;
+    dev->CreateVertexShader(a->GetBufferPointer(), a->GetBufferSize(), nullptr, vs.put());
+    dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, ps.put());
+    dev->CreateVertexShader(c->GetBufferPointer(), c->GetBufferSize(), nullptr, screen_vs.put());
+    dev->CreatePixelShader(d->GetBufferPointer(), d->GetBufferSize(), nullptr, screen_ps.put());
+    dev->CreatePixelShader(fx->GetBufferPointer(), fx->GetBufferSize(), nullptr, effect_ps.put());
+    D3D11_INPUT_ELEMENT_DESC in[] = {{"P", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+                                     {"C", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+                                     {"T", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0},
+                                     {"M", 0, DXGI_FORMAT_R32_UINT, 0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+    if (!check(dev->CreateInputLayout(in, 4, a->GetBufferPointer(), a->GetBufferSize(), layout.put()), "vertex layout")) return false;
+    D3D11_BUFFER_DESC k{sizeof(Constants), D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0};
+    D3D11_RASTERIZER_DESC r{};
+    r.FillMode = D3D11_FILL_SOLID; r.CullMode = D3D11_CULL_NONE; r.ScissorEnable = TRUE; r.DepthClipEnable = FALSE;
+    if (!check(dev->CreateBuffer(&k, nullptr, constants.put()), "constants") || !check(dev->CreateRasterizerState(&r, raster.put()), "rasterizer")) return false;
+    if (window && g_options.rate > 62) { g_between = true; std::thread(presenter).detach(); }
+    return true;
+}
+void render_set_rate(float rate) { g_screen_rate = rate; }
+bool render_ready() { return (bool)dev; }
+void render_resize(u32 w, u32 h) {
+    std::lock_guard lock(g_gpu);
+    if (!swap || !w || !h || (w == g_win_w && h == g_win_h)) return;
+    ctx->OMSetRenderTargets(0, nullptr, nullptr);
+    back = {};
+    g_win_w = w; g_win_h = h;
+    check(swap->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0), "window resize");
+    make_back();
+}
+float render_widening() {
+    float aspect = g_options.aspect;
+    if (aspect <= 0) aspect = g_win_h ? (float)g_win_w / g_win_h : 4.0f / 3;
+    return std::clamp(aspect * 0.75f, 1.0f, 1.6f);          // beyond that the engine leaves objects out at the sides
+}
+float render_margin() { return g_options.rate > 62 ? 0.06f : 0; }
+bool render_has_image(u64 key) {
+    std::lock_guard lock(g_image_lock);
+    auto it = g_images.find(key);
+    if (it == g_images.end()) return false;
+    it->second.used = g_frame;
+    return true;
+}
+void render_add_image(u64 key, u32 w, u32 h, const u32* rgba) {
+    if (!dev) return;
+    Image i{make_image(w, h, rgba), w, h, g_frame};
+    std::lock_guard lock(g_image_lock);
+    g_images[key] = std::move(i);
+}
+void render_submit(Frame&& f) {
+    if (!dev) return;
+    if (++g_frame % 120 == 0) {
+        std::lock_guard lock(g_image_lock);
+        std::erase_if(g_images, [](auto& i) { return i.second.used + 600 < g_frame; });
+    }
+    auto l = std::make_shared<Loaded>();
+    l->f = std::move(f);
+    load(*l);
+    if (g_last) l->before = g_last->f.time;
+    if (g_last && (l->image || g_last->image)) l->f.still = true;
+    g_last = l;
+    if (!g_between) return play(*l, 1, false);
+    std::lock_guard lock(g_queue_lock);
+    g_queue.push_back(l);
+    while (g_queue.size() > 8) g_queue.pop_front();         // the screen cannot keep up
+    g_queue_signal.notify_one();
+}
+void render_replay(float t) { if (g_last) play(*g_last, t, false); }
+u64 render_shown() { return g_presented; }
 bool render_write_png(const char* path, u32 w, u32 h, const u32* rgba) {
     std::vector<u8> rgb(w * h * 3);
     for (u32 i = 0; i < w * h; i++) memcpy(&rgb[i * 3], &rgba[i], 3);
     return write_png(path, w, h, rgb);
 }
 bool render_save(u32 id, u32 height, const char* png) {
+    std::lock_guard lock(g_gpu);
     auto it = g_targets.find(id);
     if (it == g_targets.end()) return false;
     D3D11_TEXTURE2D_DESC d;
@@ -474,7 +613,7 @@ bool render_save(u32 id, u32 height, const char* png) {
     ctx->CopyResource(t.p, it->second.tex.p);
     D3D11_MAPPED_SUBRESOURCE m;
     if (!check(ctx->Map(t.p, 0, D3D11_MAP_READ, 0, &m), "readback map")) return false;
-    u32 w = d.Width, h = height * g_scale;
+    u32 w = d.Width, h = px(height, g_sy);
     std::vector<u8> rgb(w * h * 3);
     for (u32 y = 0; y < h; y++) for (u32 x = 0; x < w; x++) memcpy(&rgb[(y * w + x) * 3], (u8*)m.pData + y * m.RowPitch + x * 4, 3);
     ctx->Unmap(t.p, 0);

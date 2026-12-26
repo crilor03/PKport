@@ -100,8 +100,16 @@ The list is in `FIX`; the scripts call `Proc_ChangeMap` with an index into it.
 In memory: a level file offset `x` is at `level base + x - 4` (`0xDEE5F0` in every map), a `FIX` offset at
 `0xB243C0 + x - 4`. The hero is the object at `0xCA4688`, the companion `0xC96A60`, the camera `0xB433C0`.
 
-## Videos
-`.PSS` holds MPEG-2 (640x448, 30 pictures per second, progressive) and stereo ADPCM at 22050 Hz in packets marked
+## Camera
+
+- `0x177DF0` / `0x178700`: camera set-up. Angle at `+0x70` (1.2 rad), vertical angle `+0x74` (three quarters of it),
+  near and far at `+0x78`, `+0x7C`, planes from `+0xA0`. The side planes use 1.4 times the angle.
+- `0x35F914` aspect (4/3), `0x35F918` vertical angle in degrees, `0x35FFFC` a wide switch (1.3 times), never
+  seen on. Perspective functions: `0x175DD0` and `0x2D2D70` (left, right, bottom, top, near, far).
+- Vertex unit memory: `0`-`3` picture to clip space, `36`-`39` object to picture, `40`-`43` object to view, `44`-`51`
+  planes and bounding sphere, `35.w` clipping class. Input: count, positions from `+1`, texture coordinates from `+121`.
+
+## Videos`.PSS` holds MPEG-2 (640x448, 30 pictures per second, progressive) and stereo ADPCM at 22050 Hz in packets marked
 `FF 90 00 <track>`. Function `0x1DA8A0` returns the track for the chosen language: 0 English, 1 French.
 
 ## Useful addresses

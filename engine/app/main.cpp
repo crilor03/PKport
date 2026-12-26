@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -19,8 +20,9 @@ SDL_Window* g_window;
 SDL_AudioStream* g_audio;
 SDL_Gamepad* g_pad;
 struct Settings {
-    int scale = 2, width = 1280, height = 960;
-    bool fullscreen = false, videos = true;
+    int width = 1280, height = 720;
+    float scale = 0, aspect = 0, rate = 0;       // 0 = automatic
+    bool fullscreen = false, vsync = true, videos = true;
     float master = 1, music = 1, effects = 1, dead_zone = 0.15f;
     std::map<std::string, SDL_Scancode> keys = {
         {"up", SDL_SCANCODE_UP}, {"down", SDL_SCANCODE_DOWN}, {"left", SDL_SCANCODE_LEFT}, {"right", SDL_SCANCODE_RIGHT},
@@ -34,17 +36,29 @@ const std::map<std::string, u16> kButtons = {
     {"up", PadUp}, {"down", PadDown}, {"left", PadLeft}, {"right", PadRight}, {"cross", PadCross}, {"square", PadSquare}, {"circle", PadCircle},
     {"triangle", PadTriangle}, {"start", PadStart}, {"select", PadSelect}, {"l1", PadL1}, {"r1", PadR1}, {"l2", PadL2}, {"r2", PadR2}, {"l3", PadL3}, {"r3", PadR3}};
 
-// config/game.ini: "name = value" lines. Written with the defaults the first time.
+// config/game.ini: "name = value" lines. Entries that are missing are added with their defaults, so the file
+// always shows everything there is to change.
 void load_settings(const fs::path& file) {
     std::ifstream in(file);
+    std::string text;
+    std::set<std::string> seen;
+    auto ratio = [](const std::string& v) {
+        float a = 0, b = 0;
+        return sscanf(v.c_str(), "%f:%f", &a, &b) == 2 && a > 0 && b > 0 ? a / b : (float)atof(v.c_str());
+    };
     for (std::string line; std::getline(in, line);) {
+        text += line + "\n";
         line = line.substr(0, line.find('#'));
         size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
         auto trim = [](std::string s) { size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r"); return a == std::string::npos ? "" : s.substr(a, b - a + 1); };
         std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-        double n = atof(v.c_str());
-        if (k == "render_scale") g_set.scale = std::clamp((int)n, 1, 6);
+        double n = atof(v.c_str());                 // "auto" counts as 0
+        seen.insert(k);
+        if (k == "render_scale") g_set.scale = n <= 0 ? 0 : std::clamp((float)n, 0.5f, 8.0f);
+        else if (k == "aspect_ratio") g_set.aspect = ratio(v) <= 0 ? 0 : std::clamp(ratio(v), 1.3333f, 2.1333f);
+        else if (k == "frame_rate") g_set.rate = n <= 0 ? 0 : std::clamp((float)n, 60.0f, 500.0f);
+        else if (k == "vsync") g_set.vsync = n != 0;
         else if (k == "window_width") g_set.width = std::clamp((int)n, 320, 7680);
         else if (k == "window_height") g_set.height = std::clamp((int)n, 240, 4320);
         else if (k == "fullscreen") g_set.fullscreen = n != 0;
@@ -59,13 +73,26 @@ void load_settings(const fs::path& file) {
             else printf("settings: unknown key '%s' for %s\n", v.c_str(), k.c_str());
         } else printf("settings: unknown entry '%s'\n", k.c_str());
     }
-    if (in.is_open() || fs::exists(file)) return;
-    std::ofstream out(file);
-    out << "# PK settings. Changes apply the next time the game starts.\nrender_scale = " << g_set.scale << "\nwindow_width = " << g_set.width
-        << "\nwindow_height = " << g_set.height << "\nfullscreen = 0\nvideos = 1\nvolume_master = 1\nvolume_music = 1\nvolume_effects = 1\nstick_dead_zone = 0.15\n";
-    for (auto& [k, s] : g_set.keys) out << "key_" << k << " = " << SDL_GetScancodeName(s) << "\n";
+    in.close();
+    // Files from before there was a wide picture hold the old defaults: 1280x960 at twice the console's size.
+    if (!seen.count("aspect_ratio") && g_set.width == 1280 && g_set.height == 960 && g_set.scale == 2) {
+        g_set.height = 720; g_set.scale = 0;
+        for (auto [from, to] : {std::pair<std::string, std::string>{"window_height = 960", "window_height = 720"}, {"render_scale = 2", "render_scale = auto"}})
+            if (size_t at = text.find(from); at != std::string::npos) text.replace(at, from.size(), to);
+    }
+    std::string more;
+    auto entry = [&](const std::string& k, const std::string& v, const char* help = "") { if (!seen.count(k)) more += (*help ? "# " + std::string(help) + "\n" : "") + k + " = " + v + "\n"; };
+    entry("aspect_ratio", "auto", "auto follows the window; or 4:3, 16:9, 16:10, up to 32:15");
+    entry("frame_rate", "auto", "auto follows the screen; or 60 (as on the console, least delay), 120, 144...");
+    entry("vsync", "1");
+    entry("render_scale", "auto", "auto matches the window; or 1 to 8 times the console's 640x448 (above the window's size it smooths edges)");
+    entry("window_width", std::to_string(g_set.width)); entry("window_height", std::to_string(g_set.height));
+    for (auto [k, v] : {std::pair{"fullscreen", "0"}, {"videos", "1"}, {"volume_master", "1"}, {"volume_music", "1"}, {"volume_effects", "1"}, {"stick_dead_zone", "0.15"}}) entry(k, v);
+    for (auto& [k, s] : g_set.keys) entry("key_" + k, SDL_GetScancodeName(s));
+    if (more.empty()) return;
+    if (text.empty()) text = "# PK settings. Changes apply the next time the game starts.\n";
+    std::ofstream(file) << text << more;
 }
-
 void read_input(PadState& s) {
     const bool* k = SDL_GetKeyboardState(nullptr);
     auto down = [&](const char* n) { return k[g_set.keys.at(n)]; };
@@ -95,6 +122,11 @@ void rumble(u8 small_motor, u8 large_motor) {
     if (g_pad) SDL_RumbleGamepad(g_pad, (Uint16)(large_motor * 257), small_motor ? 0xffff : 0, 1000);
 }
 
+float screen_rate() {
+    const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window));
+    return m && m->refresh_rate > 0 ? m->refresh_rate : 60;
+}
+
 void quit() {
     if (g_pad) SDL_RumbleGamepad(g_pad, 0, 0, 0);
     printf("closed by the player\n");
@@ -111,14 +143,18 @@ void events(u64 pictures) {
         static double v0, d0, i0;
         double v, d, i = kernel_idle_ms();
         gfx_load(v, d);
-        printf("pace: %llu new pictures in the last 10 seconds of game time; per picture: waiting %.1f ms, vertices %.1f, drawing %.1f\n",
-               (unsigned long long)(scene_shown() - shown), (i - i0) / 600, (v - v0) / 600, (d - d0) / 600);
-        shown = scene_shown(); v0 = v; d0 = d; i0 = i;
+        static u64 given = 0;
+        printf("pace: %llu new pictures in the last 10 seconds of game time, %llu given to the screen; per picture: waiting %.1f ms, vertices %.1f, drawing %.1f\n",
+               (unsigned long long)(scene_shown() - shown), (unsigned long long)(render_shown() - given), (i - i0) / 600, (v - v0) / 600, (d - d0) / 600);
+        shown = scene_shown(); given = render_shown(); v0 = v; d0 = d; i0 = i;
         fflush(stdout);
     }
     for (SDL_Event e; SDL_PollEvent(&e);) switch (e.type) {
         case SDL_EVENT_QUIT: quit(); break;
-        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: gfx_submit([w = (u32)e.window.data1, h = (u32)e.window.data2] { render_resize(w, h); }); break;
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED: render_set_rate(screen_rate()); break;
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            printf("window: now %dx%d\n", e.window.data1, e.window.data2);
+            gfx_submit([w = (u32)e.window.data1, h = (u32)e.window.data2] { render_resize(w, h); }); break;
         case SDL_EVENT_KEY_DOWN:
             if (!e.key.repeat && (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))) {
                 g_set.fullscreen = !g_set.fullscreen;
@@ -163,7 +199,10 @@ int main(int argc, char** argv) {
     int w, h;
     SDL_GetWindowSizeInPixels(g_window, &w, &h);
     void* handle = SDL_GetPointerProperty(SDL_GetWindowProperties(g_window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
-    if (!render_open(handle, (u32)w, (u32)h, (u32)g_set.scale)) { failed("Direct3D 11 could not be started. See logs/game.log."); return 1; }
+    render_set_rate(screen_rate());
+    PictureOptions options{g_set.scale, g_set.aspect, g_set.rate > 0 ? g_set.rate : screen_rate(), g_set.vsync};
+    printf("picture: window %dx%d, screen %.1f Hz, %.1f pictures per second wanted\n", w, h, screen_rate(), options.rate);
+    if (!render_open(handle, (u32)w, (u32)h, options)) { failed("Direct3D 11 could not be started. See logs/game.log."); return 1; }
 
     SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) && (g_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr))) {

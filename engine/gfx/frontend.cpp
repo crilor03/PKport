@@ -10,6 +10,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -104,13 +105,14 @@ std::atomic<bool> g_any_ended{false};
 void draw_job(std::function<void()> job) { if (g_threads_on) g_drawing.add(std::move(job)); else job(); }
 
 // Output of the vertex unit on its way to the drawing thread.
-struct Batch { std::vector<u8> data; std::vector<std::pair<u32, bool>> packets; };     // size, from a vertex program
+struct Batch { std::vector<u8> data; std::vector<std::pair<u32, bool>> packets; std::vector<Placement> places; };  // size, from a vertex program
 Batch g_batch;
 void send_batch() {
     if (g_batch.packets.empty()) return;
     draw_job([b = std::move(g_batch)] {
         const u8* p = b.data.data();
-        for (auto [n, program] : b.packets) { if (program) scene_packet_alone(p, n); else scene_packet(p, n); p += n; }
+        const Placement* at = b.places.data();
+        for (auto [n, program] : b.packets) { if (program) scene_packet_alone(p, n, *at++); else scene_packet(p, n); p += n; }
     });
     g_batch = {};
 }
@@ -288,21 +290,42 @@ void ended(u32 base, const Channel& ch) {
     g_any_ended = true;
     g_ended_signal.notify_all();
 }
-void run_vertices(Channel& ch) { walk(ch, [](const u8* p, u32 n, bool) { vif(g_vu1, 1, p, n); }); send_batch(); }
-void run_pictures(Channel& ch) { walk(ch, [](const u8* p, u32 n, bool tag) { if (!tag) scene_packet(p, n); }); }
+// The data is copied at the moment the program starts the transfer. It sometimes reuses the memory at once,
+// which is safe on the console because a short transfer is over within a few instructions.
+struct Data { std::vector<u8> bytes; std::vector<u32> sizes; };
+std::shared_ptr<Data> collect(Channel& ch, bool with_tags) {
+    auto d = std::make_shared<Data>();
+    walk(ch, [&](const u8* p, u32 n, bool tag) {
+        if (tag && !with_tags) return;
+        d->bytes.insert(d->bytes.end(), p, p + n);
+        d->sizes.push_back(n);
+    });
+    return d;
+}
+void run_vertices(const Data& d) {
+    const u8* p = d.bytes.data();
+    for (u32 n : d.sizes) { vif(g_vu1, 1, p, n); p += n; }
+    send_batch();
+}
+void run_pictures(const Data& d) {
+    const u8* p = d.bytes.data();
+    for (u32 n : d.sizes) { scene_packet(p, n); p += n; }
+}
 
 void start(u32 base) {
     Channel& ch = g_channels[base];
     if (g_threads_on && base == kVif1) {
-        g_vertices.add([ch]() mutable { run_vertices(ch); ended(kVif1, ch); });
+        auto data = collect(ch, true);
+        g_vertices.add([ch, data] { run_vertices(*data); ended(kVif1, ch); });
         return;
     }
     if (g_threads_on && base == kGif) {
-        g_vertices.add([ch] { draw_job([ch]() mutable { run_pictures(ch); ended(kGif, ch); }); });
+        auto data = collect(ch, false);
+        g_vertices.add([ch, data] { draw_job([ch, data] { run_pictures(*data); ended(kGif, ch); }); });
         return;
     }
-    if (base == kVif1) run_vertices(ch);
-    else if (base == kGif) run_pictures(ch);    else if (base == kVif0) walk(ch, [](const u8* p, u32 n, bool) { vif(g_vu0, 0, p, n); });
+    if (base == kVif1) run_vertices(*collect(ch, true));
+    else if (base == kGif) run_pictures(*collect(ch, false));    else if (base == kVif0) walk(ch, [](const u8* p, u32 n, bool) { vif(g_vu0, 0, p, n); });
     else if (base == kToSpr) walk(ch, [&](const u8* p, u32 n, bool tag) {
         if (tag) return;
         for (u32 i = 0; i < n; i += 16) memcpy(at(0x70000000u | ((ch.sadr + i) & 0x3ff0), 16), p + i, 16);
@@ -391,6 +414,19 @@ void vu_xgkick(VuState& s, u32 qword) {
     u32 first = std::min(n, size - start);
     add_packet(s.mem + start, first);
     if (n > first) add_packet(s.mem, n - first);
+    // Which object this is: its texture coordinates do not depend on where it stands.
+    Placement at;
+    memcpy(at.m, s.mem + 36 * 16, sizeof at.m);
+    const u8* in = s.mem + (s.top & s.mask) * 16;
+    u32 count; memcpy(&count, in, 4);
+    count &= 0x7fff;
+    at.look = count;
+    if (count && s.top + 121 + count <= s.mask) for (u32 i = 0; i < 6; i++) {
+        u64 st; memcpy(&st, in + (121 + i * (count - 1) / 5) * 16, 8);
+        at.look = (at.look ^ st) * 0x9E3779B97F4A7C15ull;
+        at.look ^= at.look >> 29;
+    }
+    g_batch.places.push_back(at);
     end_packet(n, true);}
 
 static void vu0_step(Ctx& c, u32 addr, bool resume) {

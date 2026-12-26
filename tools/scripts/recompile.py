@@ -28,7 +28,7 @@ overrides = {}                  # address -> native replacement
 for line in open(Path(__file__).resolve().parents[2] / "engine/guest/overrides.txt", encoding="utf-8"):
     line = line.split("#")[0].split()
     if line:
-        overrides[int(line[0], 16)] = line[1]
+        overrides[int(line[0], 16)] = line[1]    # "+name" runs before the original instead of replacing it
 
 
 def word(pc):
@@ -352,7 +352,7 @@ def emit(f):
     uses_jr = any(b.kind == "jr" for b in brs.values())
     o = [f"void f_{f:x}(Ctx& c,u32 pc){{"]
     if f in overrides:
-        o.append(f"if(pc=={f:#x}u)return {overrides[f]}(c);")
+        o.append(f"if(pc=={f:#x}u){overrides[f][1:]}(c);" if overrides[f][0] == "+" else f"if(pc=={f:#x}u)return {overrides[f]}(c);")
     sw = "switch(pc){" + "".join(f"case {p:#x}u:goto L{p:x};" for p in alt if p != f) + \
         f"case {f:#x}u:break;default:return rt_dispatch(c,pc);}}"
     if uses_jr:
@@ -432,7 +432,7 @@ bodies = [(f, emit(f)) for f in order]
 total = sum(len(b) for _, b in bodies)
 save("functions.h",
     '#pragma once\n#include "guest.h"\n' + "\n".join(f"void f_{f:x}(Ctx&,u32);" for f in order) + "\n"
-    + "".join(f"void {n}(Ctx&);\n" for n in sorted(set(overrides.values()))))
+    + "".join(f"void {n}(Ctx&);\n" for n in sorted({v.lstrip("+") for v in overrides.values()})))
 files, cur, size = [], [], 0
 for f, b in bodies:
     cur.append(b)

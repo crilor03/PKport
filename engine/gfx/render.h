@@ -1,8 +1,9 @@
 // Native renderer interface (Direct3D 11). Knows nothing about the console.
 #pragma once
 #include "guest.h"
+#include <vector>
 
-struct Vertex { float x, y, z; u8 color[4]; float s, t, q, fog; };
+struct Vertex { float x, y, z; u8 color[4]; float s, t, q, fog; u32 motion; };  // motion: index into Frame::motions
 
 enum class Texturing : u32 { None, Image, Target32, Target24, Target16 };
 enum class Factor : u8 { Zero, One, Source, InvSource, Dest, InvDest };
@@ -35,20 +36,44 @@ struct DrawState {
     bool operator==(const DrawState&) const = default;
 };
 
-bool render_open(void* window, u32 width, u32 height, u32 scale);
-bool render_ready();
-void render_resize(u32 width, u32 height);
-bool render_has_image(u64 key);
-void render_add_image(u64 key, u32 w, u32 h, const u32* rgba);
-bool render_has_target(u32 target);
-void render_load_target(u32 target, u32 width, u32 w, u32 h, const u32* rgba, u32 x, u32 y);
-void render_draw(const DrawState& s, const Vertex* v, u32 count);
 enum class Effect : u32 {
     KeepTopBit,         // every channel becomes 128 or 0
     GreenToAlpha,       // alpha takes the value of green, blue that of red
 };
-void render_effect(u32 target, Effect e);
-void render_present(u32 target, u32 height);
-void render_present_image(u32 w, u32 h, const u32* rgba); // whole-screen picture, used by videos
+
+// One picture of the game as a list of steps, so that it can be drawn again at any moment between the
+// previous picture and this one.
+struct Motion { float m[16], cx, cy, pad[2]; };  // row major; takes (x, y, z, 1) * w back to the previous picture; centre of the view
+struct Frame {
+    struct Step { bool effect = false; Effect which{}; DrawState state; u32 first = 0, count = 0; };
+    std::vector<Step> steps;
+    std::vector<Vertex> vertices;
+    std::vector<Motion> motions{1};         // 0 is unused: flat things and copies do not move
+    u32 shown = 0, height = 448;            // which surface goes on screen
+    float wide = 1;                         // how much wider than 4:3 the view is
+    float margin = 0;                       // extra view around the edges, hidden unless the camera turns
+    bool still = true;                      // nothing to interpolate: first picture, camera cut, video
+    std::vector<u32> image;                 // a video picture instead of steps
+    u32 image_w = 0, image_h = 0;
+    double time = 0;                        // seconds; when the console would have shown it
+};
+
+struct PictureOptions {
+    float scale = 0;                        // internal resolution: 0 matches the window, N is N times 640x448
+    float aspect = 0;                       // 0 follows the window, otherwise width / height
+    float rate = 60;                        // pictures per second; above 60 enables the pictures in between
+    bool vsync = true;
+};
+bool render_open(void* window, u32 width, u32 height, const PictureOptions& options);
+void render_set_rate(float rate);           // the window moved to another screen
+bool render_ready();
+void render_resize(u32 width, u32 height);
+float render_widening();                    // the wider view the window has room for, 1 to 1.6
+float render_margin();                      // extra view needed for pictures in between
+bool render_has_image(u64 key);
+void render_add_image(u64 key, u32 w, u32 h, const u32* rgba);
+void render_submit(Frame&& f);
+void render_replay(float t);                // tests: draws the last picture again, 0 = as the one before, 1 = as itself
+u64 render_shown();                         // pictures given to the screen, those in between included
 bool render_write_png(const char* png, u32 w, u32 h, const u32* rgba);
 bool render_save(u32 target, u32 height, const char* png);

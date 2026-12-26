@@ -16,4 +16,6 @@
 111168     hle_file_seek       # sceLseek
 1113a0     hle_file_read       # sceRead
 111610     hle_file_write      # sceWrite
+175dd0     +hle_frustum       # engine: remembers the perspective (left, right, bottom, top, near, far)
+2d2d70     +hle_frustum       # glFrustum, always called with the same values right after
 281e90     hle_play_video      # plays a .PSS video

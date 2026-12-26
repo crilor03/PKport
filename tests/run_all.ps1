@@ -18,6 +18,10 @@ Add-Job1 'start_up' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '
 $jobs['start_up'] | Wait-Process -Timeout 90
 Add-Job1 'levels' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\levels_test.ps1')
 $jobs['levels'] | Wait-Process -Timeout 200
+Add-Job1 'picture' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\picture_test.ps1')
+$jobs['picture'] | Wait-Process -Timeout 200
+Add-Job1 'repeat' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\repeat_test.ps1')
+$jobs['repeat'] | Wait-Process -Timeout 90
 $jobs['playthrough'] | Wait-Process -Timeout 600
 $failed = 0
 foreach ($n in $jobs.Keys) {

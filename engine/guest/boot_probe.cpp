@@ -10,8 +10,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 
 struct Press { u64 frame; u16 button; };
 static std::vector<Press> g_presses;
@@ -175,6 +179,44 @@ static void tour_picture() {
     }
 }
 
+
+// PK_WATCH="2100:90bcdc" lists the code that touches that word during the 20 pictures from there on.
+static struct { u64 at; u32 addr; u8* page; bool on, stepping; std::map<std::pair<u64, bool>, u32> hits; } g_watch;
+static LONG CALLBACK watch_fault(EXCEPTION_POINTERS* e) {
+    DWORD old;
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && g_watch.on) {
+        u8* a = (u8*)e->ExceptionRecord->ExceptionInformation[1];
+        if (a < g_watch.page || a >= g_watch.page + 4096) return EXCEPTION_CONTINUE_SEARCH;
+        u32 guest = (u32)(a - g_ram);
+        if (guest <= g_watch.addr + 3 && guest + 15 >= g_watch.addr) g_watch.hits[{e->ContextRecord->Rip - (u64)GetModuleHandleW(nullptr), e->ExceptionRecord->ExceptionInformation[0] == 1}]++;
+        VirtualProtect(g_watch.page, 4096, PAGE_READWRITE, &old);
+        e->ContextRecord->EFlags |= 0x100;
+        g_watch.stepping = true;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_SINGLE_STEP && g_watch.stepping) {
+        g_watch.stepping = false;
+        if (g_watch.on) VirtualProtect(g_watch.page, 4096, PAGE_NOACCESS, &old);
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+static void watch_picture(u64 n) {
+    DWORD old;
+    if (!g_watch.at) return;
+    if (n == g_watch.at) {
+        g_watch.page = (u8*)((u64)(g_ram + g_watch.addr) & ~4095ull);
+        AddVectoredExceptionHandler(1, watch_fault);
+        g_watch.on = true;
+        VirtualProtect(g_watch.page, 4096, PAGE_NOACCESS, &old);
+    }
+    if (n == g_watch.at + 20) {
+        g_watch.on = false;
+        VirtualProtect(g_watch.page, 4096, PAGE_READWRITE, &old);
+        for (auto& [k, count] : g_watch.hits) printf("watch: %s at %llx x%u\n", k.second ? "write" : "read ", (unsigned long long)k.first, count);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 4) {
         puts("usage: boot_probe <game executable> <disc image> <memory card folder> [seconds] [button@frame,... or -] [first map]");
@@ -226,6 +268,7 @@ int main(int argc, char** argv) {
         p += used;
         if (*p == ',') p++;
     }
+    if (const char* w = getenv("PK_WATCH")) { unsigned long long at = 0; sscanf(w, "%llu:%x", &at, &g_watch.addr); g_watch.at = at; }
     // PK_GO="1500:76.87:6.86:10.47" carries the hero to that place at that frame.
     struct Go { u64 at; float x, y, z; bool done; };
     static std::vector<Go> goes;
@@ -239,7 +282,15 @@ int main(int argc, char** argv) {
         p += used;
         if (*p == ',') p++;
     }
-    if (!shots.empty() && !render_open(nullptr, 0, 0, 1)) return 1;
+        // PK_ASPECT=1.7778 draws a wider view, PK_BETWEEN=0,0.5 also saves each picture as it is at those moments
+    // on the way from the one before (0 is the one before).
+    static std::vector<float> between;
+    if (const char* p = getenv("PK_BETWEEN")) while (*p) { char* e; between.push_back(strtof(p, &e)); if (e == p) break; p = *e ? e + 1 : e; }
+    PictureOptions options;
+    options.scale = getenv("PK_SCALE") ? (float)atof(getenv("PK_SCALE")) : 1;
+    options.aspect = getenv("PK_ASPECT") ? (float)atof(getenv("PK_ASPECT")) : 4.0f / 3;
+    options.rate = between.empty() ? 60.0f : 120.0f;
+    if (!shots.empty() && !render_open(nullptr, 0, 0, options)) return 1;
     kernel_on_vblank([](u64 n) {
         if (!traces.empty() && n == traces[0]) scene_trace("temp/trace.txt");
         if (!traces.empty() && n == traces[0] + 4) scene_trace(nullptr);
@@ -259,9 +310,19 @@ int main(int argc, char** argv) {
         for (auto& k : pokes) if (k.at == n) { wr<u32>(k.addr, k.value); printf("poke %x = %x at %llu\n", k.addr, k.value, (unsigned long long)n); }
         for (auto& g : goes) if (n >= g.at && !g.done) place_hero_step(g.x, g.y, g.z, g.done);
         tour_picture();
+        watch_picture(n);
         for (u64 f : dumps) if (f == n) {
             FILE* o = fopen((prefix + std::to_string(n) + ".ram").c_str(), "wb");
             if (o) { fwrite(g_ram, 1, RAM_SIZE, o); fclose(o); printf("memory %llu written\n", (unsigned long long)n); }
+        }
+        for (u64 f : shots) if (f == n && !between.empty()) {
+            gfx_finish();
+            for (float t : between) {
+                char name[40]; snprintf(name, sizeof name, "%llu_at%.2f.png", (unsigned long long)n, t);
+                render_replay(t);
+                scene_save((prefix + name).c_str());
+            }
+            render_replay(1);
         }
         for (u64 f : shots) if (f == n) printf("picture %llu %s\n", (unsigned long long)n, scene_save((prefix + std::to_string(n) + ".png").c_str()) ? "saved" : "NOT saved");
     });

@@ -4,10 +4,14 @@
 #include "render.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -82,6 +86,32 @@ void note(const char* s) { g_fixed_notes[s]++; }
 
 u32 bits(u64 v, int at, int n) { return (u32)(v >> at & ((1ull << n) - 1)); }
 
+// --- the picture being recorded ------------------------------------------------
+// Every packet of the vertex programs comes with the matrix that placed it. Comparing it with the matrix
+// the same object had in the previous picture tells how it moved, and so where it is in between.
+using Matrix = std::array<double, 16>;                      // row major, rows x y z w in final picture units
+struct Placed {
+    float raw[16]; bool flat; bool known = false;           // known: `m` has been worked out
+    Matrix m; float cx = 320, cy = 224;
+    std::vector<u64> looks;                                 // what its packets look like, whatever their position
+    u32 vertices = 0, sample[4]{}, samples = 0;
+};
+Frame g_frame_now;
+std::vector<Placed> g_placed(1), g_placed_before;
+std::unordered_map<u64, std::vector<u32>> g_look_before;
+std::vector<u8> g_flat;                                     // per triangle: drawn on the screen, not in the world
+std::set<u32> g_surfaces;                                   // surfaces drawn to so far
+bool g_whole_places = false;
+u32 g_place;                                                // entry of g_placed for the packet in progress
+bool g_flat_now = true;
+float g_z_unit = 1;
+void record(const DrawState& s, const Vertex* v, u32 count) {
+    g_surfaces.insert(s.target);
+    g_frame_now.steps.push_back({false, {}, s, (u32)g_frame_now.vertices.size(), count});
+    g_frame_now.vertices.insert(g_frame_now.vertices.end(), v, v + count);
+    g_flat.resize(g_frame_now.vertices.size() / 3, 1);
+}
+
 // --- uploads -----------------------------------------------------------------
 void upload(const u8* p, u32 n) {
     if (!g_up.active) return;
@@ -135,7 +165,7 @@ void upload_done() {
     // A picture written straight into something we draw to must appear there too.
     u64 b = R[0x50], pos = R[0x51], size = R[0x52];
     u32 f = bits(b, 56, 6), block = bits(b, 32, 14), bw = bits(b, 48, 6), w = bits(size, 0, 12), h = bits(size, 32, 12);
-    if ((f != C32 && f != C24) || block % 32 || !render_has_target(block / 32) || !w || !h) return;
+    if ((f != C32 && f != C24) || block % 32 || !g_surfaces.count(block / 32) || !w || !h) return;
     u32 dx = bits(pos, 32, 11), dy = bits(pos, 48, 11);
     std::vector<u32> t(w * h);
     Cursor c(f, block, bw);
@@ -143,7 +173,17 @@ void upload_done() {
         memcpy(&t[y * w + x], g_mem + c(dx + x, dy + y) * 4 % kMemory, 4);
         if (f == C24) t[y * w + x] |= 0x80000000u;
     }
-    render_load_target(block / 32, bw * 64, w, h, t.data(), dx, dy);
+    static u64 serial = 1ull << 63;
+    render_add_image(++serial, w, h, t.data());
+    DrawState s;
+    s.target = block / 32; s.target_width = bw * 64; s.depth = ~0u; s.depth_write = false;
+    s.texturing = Texturing::Image; s.texture = serial; s.linear = false; s.decal = s.texture_alpha = true;
+    s.wrap_s = s.wrap_t = false;
+    s.scissor[2] = (s32)bw * 64; s.scissor[3] = 512;
+    Vertex q[6];
+    static const u8 cx[6] = {0, 1, 0, 1, 1, 0}, cy[6] = {0, 0, 1, 0, 1, 1};
+    for (int i = 0; i < 6; i++) q[i] = {(float)(dx + cx[i] * w), (float)(dy + cy[i] * h), 0, {128, 128, 128, 128}, (float)cx[i], (float)cy[i], 1, 1, 0};
+    record(s, q, 6);
     note("picture copied into a drawing surface");
 }
 
@@ -262,7 +302,7 @@ void trace() {
 
 void flush() {
     if (g_trace && !g_batch.empty()) trace();
-    if (!g_batch.empty()) { render_draw(g_state, g_batch.data(), (u32)g_batch.size()); g_draw_calls++; g_triangles += g_batch.size() / 3; }
+    if (!g_batch.empty()) { record(g_state, g_batch.data(), (u32)g_batch.size()); g_draw_calls++; g_triangles += g_batch.size() / 3; }
     g_batch.clear();
 }
 
@@ -343,7 +383,7 @@ void update_state() {
         s.alpha0 = bits(R[0x3b], 0, 8) / 128.0f; s.alpha1 = bits(R[0x3b], 32, 8) / 128.0f;
         s.alpha_zero_if_black = bits(R[0x3b], 15, 1);
         bool direct = f == C32 || f == C24 || f == C16S || f == C16;
-        if (direct && block % 32 == 0 && render_has_target(block / 32)) {
+        if (direct && block % 32 == 0 && g_surfaces.count(block / 32)) {
             s.texture = block / 32;
             s.texturing = f == C32 ? Texturing::Target32 : f == C24 ? Texturing::Target24 : Texturing::Target16;
         } else {
@@ -357,14 +397,32 @@ void update_state() {
 }
 
 Vertex finish(const Raw& r, const u8* colour) {
-    Vertex v{r.x, r.y, r.z, {}, r.s, r.t, r.q, r.fog};
+    Vertex v{r.x, r.y, r.z, {}, r.s, r.t, r.q, r.fog, g_place};
     memcpy(v.color, colour, 4);
-    if (prim() >> 8 & 1) { v.s = r.u / g_state.texture_width; v.t = r.v / g_state.texture_height; v.q = 1; }
-    else if (v.q == 0) v.q = 1e-20f;
+    if (prim() >> 8 & 1) { v.s = r.u / g_state.texture_width; v.t = r.v / g_state.texture_height; v.q = 1; v.motion = 0; }
+    else if (v.q == 0) { v.q = 1e-20f; v.motion = 0; }
+    if (v.motion) {
+        Placed& p = g_placed[g_place];
+        if (!p.known) {
+            const u64 off = R[0x18 + context()];
+            const double ox = bits(off, 0, 16) / 16.0, oy = bits(off, 32, 16) / 16.0;
+            for (int i = 0; i < 4; i++) {
+                double w = p.raw[i * 4 + 3];
+                p.m[i] = p.raw[i * 4] - ox * w; p.m[4 + i] = p.raw[i * 4 + 1] - oy * w;
+                p.m[8 + i] = p.raw[i * 4 + 2] * g_z_unit / 65535.0; p.m[12 + i] = w;
+            }
+            p.cx = (g_state.scissor[0] + g_state.scissor[2]) / 2.0f; p.cy = (g_state.scissor[1] + g_state.scissor[3]) / 2.0f;
+            p.known = true;
+        }
+        if (!(p.vertices & (p.vertices - 1))) p.sample[p.samples++ & 3] = (u32)(g_frame_now.vertices.size() + g_batch.size());
+        p.vertices++;
+    }
     return v;
 }
 void triangle(const Raw& a, const Raw& b, const Raw& c) {
     bool smooth = prim() >> 3 & 1;
+    g_flat.resize((g_frame_now.vertices.size() + g_batch.size()) / 3, 1);
+    g_flat.push_back(g_flat_now);
     g_batch.push_back(finish(a, smooth ? a.color : c.color));
     g_batch.push_back(finish(b, smooth ? b.color : c.color));
     g_batch.push_back(finish(c, c.color));
@@ -381,8 +439,9 @@ void vertex(u32 x, u32 y, u32 z, bool draw) {
     Raw* q = g_queue;
     if (draw && g_effect >= 0) {
         flush();
-        if (g_trace) render_save(g_state.target, 448, ("temp/shots/fx" + std::to_string(g_trace_index) + "_before.png").c_str());
-        render_effect(g_state.target, (Effect)g_effect);
+        Frame::Step e;
+        e.effect = true; e.which = (Effect)g_effect; e.state.target = g_state.target;
+        g_frame_now.steps.push_back(e);
         if (g_trace) fprintf(g_trace, "effect %d on %x\n", g_effect, g_state.target);
     }
     if (draw && !g_skip) switch (type) {
@@ -444,6 +503,9 @@ void write(u32 r, u64 v) {
 }
 
 u32 consume(const u8* p, u32 n) {
+    // The console keeps 16 bits of a position, so a point far beyond the right edge comes back in from the
+    // left and drags a huge triangle across the picture. Vertex programs send the whole number: use it.
+    auto place = [whole = g_whole_places](u64 v) { return whole ? (u32)v : (u32)v & 0xffff; };
     u32 used = 0;
     Path& t = g_path;
     while (used + 16 <= n) {
@@ -472,8 +534,8 @@ u32 consume(const u8* p, u32 n) {
             case 1: R[1] = (lo & 255) | (lo >> 32 & 255) << 8 | (hi & 255) << 16 | (hi >> 32 & 255) << 24; break;
             case 2: { F32 a, b, c; a.u = (u32)lo; b.u = (u32)(lo >> 32); c.u = (u32)hi; g_s = a.f; g_t = b.f; g_q = c.f; break; }
             case 3: g_u = (lo & 0x3fff) / 16.0f; g_v = (lo >> 32 & 0x3fff) / 16.0f; break;
-            case 4: g_fog = (hi >> 36 & 255) / 255.0f; vertex(lo & 0xffff, lo >> 32 & 0xffff, hi >> 4 & 0xffffff, !(hi >> 47 & 1)); break;
-            case 5: vertex(lo & 0xffff, lo >> 32 & 0xffff, (u32)hi, !(hi >> 47 & 1)); break;
+            case 4: g_fog = (hi >> 36 & 255) / 255.0f; g_z_unit = 1; vertex(place(lo), place(lo >> 32), hi >> 4 & 0xffffff, !(hi >> 47 & 1)); break;
+            case 5: g_z_unit = 16; vertex(place(lo), place(lo >> 32), (u32)hi, !(hi >> 47 & 1)); break;
             case 10: g_fog = (hi >> 36 & 255) / 255.0f; break;
             case 14: write(hi & 0x7f, lo); break;
             case 15: break;
@@ -492,29 +554,234 @@ u32 consume(const u8* p, u32 n) {
     }
     return used;
 }
+// --- finishing a picture ---------------------------------------------------------
+Matrix multiply(const Matrix& a, const Matrix& b) {
+    Matrix r{};
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) for (int k = 0; k < 4; k++) r[i * 4 + j] += a[i * 4 + k] * b[k * 4 + j];
+    return r;
+}
+bool invert(const Matrix& in, Matrix& out) {                // Gauss-Jordan with row choice
+    double a[4][8];
+    for (int i = 0; i < 4; i++) {
+        double big = 0;
+        for (int j = 0; j < 4; j++) big = std::max(big, std::fabs(in[i * 4 + j]));
+        if (!(big > 0)) return false;
+        for (int j = 0; j < 4; j++) { a[i][j] = in[i * 4 + j] / big; a[i][4 + j] = i == j ? 1 / big : 0; }
+    }
+    for (int c = 0; c < 4; c++) {
+        int best = c;
+        for (int r = c + 1; r < 4; r++) if (std::fabs(a[r][c]) > std::fabs(a[best][c])) best = r;
+        if (std::fabs(a[best][c]) < 1e-12) return false;
+        std::swap_ranges(a[c], a[c] + 8, a[best]);
+        double d = 1 / a[c][c];
+        for (double& x : a[c]) x *= d;
+        for (int r = 0; r < 4; r++) if (r != c && a[r][c] != 0) { double f = a[r][c]; for (int j = 0; j < 8; j++) a[r][j] -= f * a[c][j]; }
+    }
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) out[i * 4 + j] = a[i][4 + j];
+    return true;
+}
+bool moved(const Matrix& d, const Vertex& v, double& x, double& y) {
+    const double w = 1.0 / v.q, in[4] = {v.x * w, v.y * w, v.z * w, w};
+    double o[4]{};
+    for (int i : {0, 1, 3}) for (int j = 0; j < 4; j++) o[i] += d[i * 4 + j] * in[j];
+    if (!(o[3] > 0)) return false;
+    x = o[0] / o[3]; y = o[1] / o[3];
+    return true;
+}
+constexpr double kTooFar = 120;                             // pixels in one picture: not the same thing, or a cut
+double distance(const Matrix& d, const Placed& p, const Matrix* other = nullptr) {
+    double far = 0;
+    for (u32 i = 0; i < std::min(p.samples, 4u); i++) {
+        const Vertex& v = g_frame_now.vertices[p.sample[i]];
+        double x, y, x2 = v.x, y2 = v.y;
+        if (!moved(d, v, x, y) || (other && !moved(*other, v, x2, y2))) return 1e9;
+        far = std::max({far, std::fabs(x - x2), std::fabs(y - y2)});
+    }
+    return far;
+}
+u64 g_pictures_moved, g_pictures_still, g_matched, g_unmatched, g_no_inverse, g_no_look, g_far;
+void find_motions() {
+    Frame& f = g_frame_now;
+    f.motions.assign(g_placed.size(), Motion{});
+    for (Motion& m : f.motions) { for (int i = 0; i < 4; i++) m.m[i * 5] = 1; m.cx = 320; m.cy = 224; }
+    std::vector<Matrix> back(g_placed.size());              // takes this picture's places back to the previous ones
+    std::vector<u32> found, lost;
+    u64 all = 0, ok = 0;
+    for (u32 i = 1; i < g_placed.size(); i++) {
+        Placed& p = g_placed[i];
+        if (!p.vertices) continue;
+        f.motions[i].cx = p.cx; f.motions[i].cy = p.cy;
+        all += p.vertices;
+        Matrix inverse;
+        double best = kTooFar;
+        const bool ready = invert(p.m, inverse);
+        bool seen = false;
+        if (ready) for (u64 look : p.looks) {
+            auto it = g_look_before.find(look);
+            if (it == g_look_before.end()) continue;
+            seen = true;
+            for (u32 j : it->second) {
+                Matrix d = multiply(g_placed_before[j].m, inverse);
+                double far = distance(d, p);
+                if (far < best) { best = far; back[i] = d; }
+            }
+            if (best < kTooFar) break;
+        }
+        if (best < kTooFar) { ok += p.vertices; found.push_back(i); g_matched++; }
+        else { lost.push_back(i); g_unmatched++; (!ready ? g_no_inverse : !seen ? g_no_look : g_far)++; }
+    }
+    f.still = !all || ok * 5 < all * 2;
+    (f.still ? g_pictures_still : g_pictures_moved)++;
+    if (f.still) return;
+    // Things that do not move by themselves all agree on one motion, that of the camera. New things take it.
+    std::sort(found.begin(), found.end(), [](u32 a, u32 b) { return g_placed[a].vertices > g_placed[b].vertices; });
+    u32 camera = found[0];
+    u64 most = 0;
+    for (u32 a = 0; a < std::min<size_t>(found.size(), 24); a++) {
+        u64 votes = 0;
+        for (u32 b = 0; b < std::min<size_t>(found.size(), 96); b++) if (distance(back[found[b]], g_placed[found[b]], &back[found[a]]) < 1) votes += g_placed[found[b]].vertices;
+        if (votes > most) { most = votes; camera = found[a]; }
+    }
+    for (u32 i : lost) if (distance(back[camera], g_placed[i]) < kTooFar) { back[i] = back[camera]; found.push_back(i); }
+    for (u32 i : found) for (int j = 0; j < 16; j++) f.motions[i].m[j] = (float)back[i][j];
+}
+// In a wider view, things drawn on the screen keep their shape: panels stay on their side, the rest in the
+// middle. Only what covers the whole width (fades, bars, backgrounds) is stretched.
+void arrange_flat(float wide) {
+    Frame& f = g_frame_now;
+    struct Group { float x0, y0, x1, y1; };
+    std::vector<Group> groups;
+    std::vector<s32> of(f.vertices.size() / 3, -1);
+    auto movable = [&](const DrawState& s) { return s.target_width >= 640 && s.texturing <= Texturing::Image && s.depth != ~0u; };
+    constexpr float gap = 14;
+    for (auto& s : f.steps) {
+        if (s.effect || !movable(s.state)) continue;
+        // Pieces cut from one large shape: what shares an edge with a full-width piece is full width too.
+        const u32 from = s.first / 3, to = (s.first + s.count) / 3;
+        std::vector<u8> broad(to - from);
+        for (u32 t = from; t < to; t++) {
+            const Vertex* v = &f.vertices[t * 3];
+            broad[t - from] = std::max({v[0].x, v[1].x, v[2].x}) - std::min({v[0].x, v[1].x, v[2].x}) > 560;
+        }
+        auto touch = [&](u32 a, u32 b) {
+            u32 same = 0;
+            for (u32 i = 0; i < 3; i++) for (u32 j = 0; j < 3; j++) same += f.vertices[a * 3 + i].x == f.vertices[b * 3 + j].x && f.vertices[a * 3 + i].y == f.vertices[b * 3 + j].y;
+            return same >= 2;
+        };
+        for (u32 a = from; a < to; a++) if (broad[a - from]) for (u32 b = a > from + 8 ? a - 8 : from; b < std::min(a + 9, to); b++)
+            if (!broad[b - from] && touch(a, b)) broad[b - from] = 1;        for (u32 t = s.first / 3; t < (s.first + s.count) / 3; t++) {
+            if (!g_flat[t]) continue;
+            const Vertex* v = &f.vertices[t * 3];
+            Group g{std::min({v[0].x, v[1].x, v[2].x}), std::min({v[0].y, v[1].y, v[2].y}), std::max({v[0].x, v[1].x, v[2].x}), std::max({v[0].y, v[1].y, v[2].y})};
+            if (broad[t - from]) continue;
+            s32 home = -1;
+            for (s32 i = 0; i < (s32)groups.size(); i++) {
+                Group& o = groups[i];
+                if (o.x0 > o.x1 || g.x0 > o.x1 + gap || g.x1 < o.x0 - gap || g.y0 > o.y1 + gap || g.y1 < o.y0 - gap) continue;
+                if (home < 0) { home = i; o = {std::min(o.x0, g.x0), std::min(o.y0, g.y0), std::max(o.x1, g.x1), std::max(o.y1, g.y1)}; }
+                else {                                      // this one joins two groups
+                    Group& h = groups[home];
+                    h = {std::min(o.x0, h.x0), std::min(o.y0, h.y0), std::max(o.x1, h.x1), std::max(o.y1, h.y1)};
+                    for (s32& x : of) if (x == i) x = home;
+                    o = {1, 1, 0, 0};
+                }
+            }
+            if (home < 0) { home = (s32)groups.size(); groups.push_back(g); }
+            of[t] = home;
+        }
+    }
+    for (u32 t = 0; t < of.size(); t++) {
+        if (of[t] < 0) continue;
+        const Group& g = groups[of[t]];
+        if (g.x0 < 8 && g.x1 > 632) continue;               // tiles of a full-width picture
+        // 0 keeps the distance from the left edge, 1 from the right; gradual, for panels that slide in.
+        const float side = std::clamp(((g.x0 + g.x1) / 2 - 200) / 240, 0.0f, 1.0f), shift = (640 - 640 / wide) * side;
+        Vertex* v = &f.vertices[t * 3];
+        const bool tall = std::max({v[0].y, v[1].y, v[2].y}) - std::min({v[0].y, v[1].y, v[2].y}) > 200;   // backgrounds reach the edge
+        for (int i = 0; i < 3; i++) v[i].x = tall && v[i].x > 636 ? 640 : tall && v[i].x < 4 ? 0 : v[i].x / wide + shift;
+    }
+}
+u32 g_saved;                                                // the surface of the picture given last
+std::atomic<float> g_view_wide{1}, g_view_margin{0};
+void finish_picture(u32 shown, float wide, float margin, double time) {
+    flush();
+    static float wide_before = 1, margin_before = 0;
+    Frame& f = g_frame_now;
+    bool world = false;
+    for (auto& p : g_placed) world |= !p.flat && p.vertices;
+    // When the console puts one surface on screen the game has already drawn the next picture on the other.
+    // It is complete, so it can be shown now, one picture earlier than on the console.
+    static std::set<u32> screens;
+    static const bool as_console = getenv("PK_LATE");
+    screens.insert(shown);
+    if (!as_console) for (auto& step : f.steps) if (screens.count(step.state.target)) shown = step.state.target;
+    g_saved = shown;
+    f.shown = shown; f.time = time; f.margin = margin;
+    f.wide = world ? wide : 1;
+    if (margin > 0) find_motions();
+    else f.motions.assign(1, Motion{});
+    if (f.wide != wide_before || margin != margin_before) f.still = true;
+    if (f.wide > 1.001f) arrange_flat(f.wide);
+    wide_before = f.wide; margin_before = margin;
+    g_look_before.clear();
+    for (u32 i = 1; i < g_placed.size(); i++) if (g_placed[i].vertices) for (u64 look : g_placed[i].looks) g_look_before[look].push_back(i);
+    g_placed_before = std::move(g_placed);
+    g_placed = {};
+    g_placed.resize(1);
+    g_place = 0;
+    const size_t room = f.vertices.size();
+    render_submit(std::move(f));
+    f = {};
+    f.vertices.reserve(room + room / 4);
+    g_flat.clear();
+}
+
 u64 g_display[16];
 bool g_flip;
 u32 shown() { u64 fb = g_display[0] & 2 ? g_display[9] : g_display[7]; return bits(fb, 0, 9); }
 } // namespace
 
 void scene_packet(const u8* p, u32 n) { for (u32 at = 0; at + 16 <= n;) at += consume(p + at, n - at); }
-void scene_packet_alone(const u8* p, u32 n) {
+void scene_packet_alone(const u8* p, u32 n, const Placement& at) {
+    const Placed& last = g_placed.back();
+    const bool flat = at.m[3] == 0 && at.m[7] == 0 && at.m[11] == 0;
+    if (g_placed.size() == 1 || memcmp(last.raw, at.m, sizeof at.m)) {
+        g_placed.emplace_back();
+        memcpy(g_placed.back().raw, at.m, sizeof at.m);
+        g_placed.back().flat = flat;
+    }
+    if (g_placed.back().looks.size() < 4) g_placed.back().looks.push_back(at.look);
+    g_place = flat ? 0 : (u32)g_placed.size() - 1;
+    g_flat_now = flat;
+    g_whole_places = true;
     Path keep = g_path;                                     // vertex programs have their own packet stream
     g_path = {};
     consume(p, n);
     g_path = keep;
+    g_whole_places = false;
+    g_place = 0;
+    g_flat_now = true;
 }
 void scene_display_write(u32 a, u64 v) {
     u32 i = (a & 0xff) >> 4;
     if ((i == 7 || i == 9) && g_display[i] != v) g_flip = true;
     g_display[i] = v;
 }
+void scene_view(float wide, float margin) { g_view_wide = wide; g_view_margin = margin; }
 static bool g_hold;
 void scene_hold(bool on) { g_hold = on; }
 void scene_vblank() {
     if (!g_flip || g_hold) return;
     g_flip = false;
-    gfx_submit([picture = shown()] { flush(); render_present(picture, 448); g_frames++; });
+    // The console's pictures are evenly spaced; the moments they arrive here are not quite.
+    static double steady = 0;
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), step = 1 / 59.94;
+    steady += step * std::max(1.0, std::round((now - steady) / step));
+    steady += (now - steady) * (std::fabs(now - steady) > step ? 1 : 0.05);
+    gfx_submit([picture = shown(), wide = g_view_wide.load(), margin = g_view_margin.load(), time = steady] {
+        finish_picture(picture, wide, margin, time);
+        g_frames++;
+    });
 }
 void scene_trace(const char* path) {
     gfx_finish();
@@ -523,9 +790,11 @@ void scene_trace(const char* path) {
     g_trace = path ? fopen(path, "w") : nullptr;
     g_trace_index = 0;
 }
-bool scene_save(const char* png) { gfx_finish(); flush(); return render_save(shown(), 448, png); }
+bool scene_save(const char* png) { gfx_finish(); flush(); return render_save(g_saved, 448, png); }
 u64 scene_shown() { return g_frames; }
 void scene_report() {
+    if (g_pictures_moved + g_pictures_still) printf("  in between: %llu pictures, %llu without; objects recognised %llu, not %llu (no inverse %llu, never seen %llu, too far %llu)\n", (unsigned long long)g_pictures_moved,
+        (unsigned long long)g_pictures_still, (unsigned long long)g_matched, (unsigned long long)g_unmatched, (unsigned long long)g_no_inverse, (unsigned long long)g_no_look, (unsigned long long)g_far);
     printf("  shown frames %llu, draw calls %llu, triangles %llu\n", (unsigned long long)g_frames.load(), (unsigned long long)g_draw_calls, (unsigned long long)g_triangles);
     printf("  display: mode %llx, sources %llx %llx, areas %llx %llx\n", (unsigned long long)g_display[0], (unsigned long long)g_display[7],
            (unsigned long long)g_display[9], (unsigned long long)g_display[8], (unsigned long long)g_display[10]);

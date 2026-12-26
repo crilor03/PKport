@@ -20,4 +20,10 @@
   components at a time and compute flags only where they are read. Results were compared with the previous translation
   bit for bit over more than 13 million runs.
 - Added alarms, the exit call and refused file writes to the services; the sound module has more memory.
+- Wide view up to 32:15, internal resolution that follows the window or up to 8 times the console's, and as many
+  pictures per second as the screen shows, with the game still running at its own speed.
+- Fixed a fault of the drawing threads: on a busy computer some starts lost a setting and showed plain blocks instead
+  of textures. `tests/repeat_test.ps1` watches for it.
+- Points far beyond the right edge no longer come back in from the left as huge triangles, a limit of the console's
+  16-bit positions.
 - `boot_probe` can run in virtual time, play by itself and follow a script.

@@ -36,7 +36,7 @@ Play:
 build\dev\pk_game_dev.exe
 ```
 
-Run every test, about five minutes (the continuous playthrough is the long part):
+Run every test, about eight minutes (the continuous playthrough is the long part):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\run_all.ps1
@@ -46,7 +46,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run_all.ps1
 `PK_SHOTS` (picture numbers to save), `PK_SHOT_DIR`, `PK_WAV` (raw 48 kHz sound), `PK_VIDEOS`, `PK_SPEED`, `PK_TRACE`
 (draw list of one picture) and `PK_PROFILE` (from,to in seconds). `PK_SPEED=0` is virtual time: as fast as possible and
 repeatable. `bot:<number>` in place of the buttons is an automatic player. `PK_DUMP_RAM` saves the game memory,
-`PK_POKE` and `PK_GO` change a value or move the hero, `PK_TOUR` follows a script such as `tests/playthrough.txt`.
+`PK_ASPECT`, `PK_SCALE` and `PK_BETWEEN` try the picture options, `PK_WATCH` lists the code that uses an address, `PK_POKE` and `PK_GO` change a value or move the hero, `PK_TOUR` follows a script such as `tests/playthrough.txt`.
 
 SDL 3.4.22 (`SDL3-devel-3.4.22-mingw.zip`, SHA-256 `18ae5d4d6fd5ee3d2f1b1333d317f849a3e0ac4dc1c607e2d8adc20a652ad24f`,
 zlib licence) goes in `third_party\sdl3`.
