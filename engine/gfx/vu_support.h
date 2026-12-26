@@ -5,9 +5,20 @@
 #include "runtime.h"
 
 #include <cstdio>
-#include <emmintrin.h>
+#include <smmintrin.h>
 
 template <class... T> inline void vu_wait(u32& c, T... t) { ((c = t > c ? t : c), ...); }
+// Four components at once, with the same rules as the scalar helpers in guest.h.
+inline __m128 vl(const V128& v) { return _mm_load_ps(v.f); }
+inline __m128 vfix(__m128 x) {
+    const __m128 e = _mm_castsi128_ps(_mm_set1_epi32(0x7f800000)), sign = _mm_castsi128_ps(_mm_set1_epi32((int)0x80000000)), top = _mm_castsi128_ps(_mm_set1_epi32(0x7f7fffff));
+    __m128i huge = _mm_cmpeq_epi32(_mm_castps_si128(_mm_and_ps(x, e)), _mm_castps_si128(e));
+    return _mm_blendv_ps(x, _mm_or_ps(_mm_and_ps(x, sign), top), _mm_castsi128_ps(huge));
+}
+inline __m128 vin(__m128 x) { return vfix(x); }
+inline __m128 fmax_(__m128 a, __m128 b) { return _mm_max_ps(a, b); }
+inline __m128 fmin_(__m128 a, __m128 b) { return _mm_min_ps(a, b); }
+template <int M> inline V128 vsel(const V128& old, __m128 x) { V128 r; _mm_store_ps(r.f, _mm_blend_ps(vl(old), x, M)); return r; }
 inline float vu_bits(u32 u) { F32 f; f.u = u; return f.f; }
 inline u8* vu_at(VuState& s, u32 a) { return s.mem + (a & s.mask) * 16; }
 inline u32 vu_word(VuState& s, u32 a, u32 i) { u32 v; memcpy(&v, vu_at(s, a) + i * 4, 4); return v; }
@@ -41,8 +52,21 @@ inline void vu_push_mac(VuState& s, u32 c, const V128& v, u32 mask) {
     u32 sign = reverse[_mm_movemask_ps(_mm_castsi128_ps(x))] & mask, mac = zero | sign << 4;
     vu_push(s, c, {c + 4, mac, (mac & 15 ? 1u : 0u) | (mac & 0xf0 ? 2u : 0u), 0, false});
 }
+// For programs that never read the accumulated flags: remember the results, look at one only when asked.
+inline void vu_keep_mac(VuState& s, u32 c, const V128& v, u32 mask) { auto& k = s.kept[s.kept_count++ & 7]; k.at = c + 4; k.mask = mask; k.v = v; }
+inline void vu_mac(VuState& s, u32 c) {
+    static const u8 reverse[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
+    for (u32 i = 1; i <= 8 && i <= s.kept_count; i++) {
+        const auto& k = s.kept[(s.kept_count - i) & 7];
+        if (k.at > c) continue;
+        __m128i x = _mm_load_si128((const __m128i*)&k.v), e = _mm_and_si128(x, _mm_set1_epi32(0x7f800000));
+        s.mac = (reverse[_mm_movemask_ps(_mm_castsi128_ps(_mm_cmpeq_epi32(e, _mm_setzero_si128())))] & k.mask) |
+                (reverse[_mm_movemask_ps(_mm_castsi128_ps(x))] & k.mask) << 4;
+        return;
+    }
+}
 inline void vu_begin(VuState& s) { memset(s.ready, 0, sizeof s.ready); s.vi_old_reg = 0; }
-inline void vu_end(VuState& s, u32) { vu_q(s, ~0u); vu_p(s, ~0u); vu_flags(s, ~0u); }
+inline void vu_end(VuState& s, u32) { vu_q(s, ~0u); vu_p(s, ~0u); vu_flags(s, ~0u); vu_mac(s, ~0u); s.kept_count = 0; }
 [[noreturn]] inline void vu_stuck(VuState& s, u32 pc) {
     printf("\nvertex program stuck at %x; integers:", pc);
     for (u32 v : s.vi) printf(" %x", v);

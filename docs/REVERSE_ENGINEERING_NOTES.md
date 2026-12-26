@@ -83,8 +83,24 @@ The sound engine's clock is timer 0: 147.456 MHz / 60000, about 2.5 ticks per mi
 - Branches see the old value of an integer register changed one instruction earlier, except after flag tests. Register
   jumps always see the new value.
 
-## Videos
+## Order of the game and how a level ends
 
+`Wld1Lv1`-`Wld1Lv4`, `Wld2Lv1`-`Wld2Lv3`, `boss6`, `Wld3Lv1`-`Wld3Lv3`, `Wld4Lv1`, `ZonMap`, `credits`, `map1`.
+The list is in `FIX`; the scripts call `Proc_ChangeMap` with an index into it.
+
+- Scripts are 8-byte nodes: parameter, then two unused bytes, depth, type. Type 4 is a procedure (`0x63`
+  `Proc_ChangeMap`, `0x64` with transition, `0x65` without saving). Procedure names are a text list in the executable.
+- Each level has one exit object. When the hero enters its waypoint (position and radius) and stands on the ground, it
+  plays the closing scene and starts a second object that shows the results, saves and changes map.
+- `WLD3LV3` opens its exit only with 40 items out of 60. Found items are bits in the global object's array.
+- `BOSS6` has three parts, each with its own state; the last leads to the closing scene.
+- `ZonMap`: beating the last enemy leads to scenes, `OUTRO.PSS`, `credits` and back to `map1`.
+- An object in a sector that is not active is switched off and reset by the engine.
+
+In memory: a level file offset `x` is at `level base + x - 4` (`0xDEE5F0` in every map), a `FIX` offset at
+`0xB243C0 + x - 4`. The hero is the object at `0xCA4688`, the companion `0xC96A60`, the camera `0xB433C0`.
+
+## Videos
 `.PSS` holds MPEG-2 (640x448, 30 pictures per second, progressive) and stereo ADPCM at 22050 Hz in packets marked
 `FF 90 00 <track>`. Function `0x1DA8A0` returns the track for the chosen language: 0 English, 1 French.
 

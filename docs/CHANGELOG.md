@@ -14,3 +14,10 @@
 - Added the vertex program translator, the Direct3D 11 renderer, sound mixing, the MPEG-2 video player and the game
   window with keyboard and controller. All 15 maps run. The game can be played from the menu.
 - Loading waits less: the clock skips ahead while the disc is read in silence.
+- Every level can be finished, and the whole game runs from the menu to the credits and back in one go
+  (`tests/playthrough_test.ps1`). Saves made on the way load again after a restart.
+- The boss level ran at 30 pictures per second and now runs at 60: drawing has its own threads, vertex programs use four
+  components at a time and compute flags only where they are read. Results were compared with the previous translation
+  bit for bit over more than 13 million runs.
+- Added alarms, the exit call and refused file writes to the services; the sound module has more memory.
+- `boot_probe` can run in virtual time, play by itself and follow a script.

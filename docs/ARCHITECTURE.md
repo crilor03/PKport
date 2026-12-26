@@ -36,8 +36,22 @@ This is a translation layer for the console's drawing format. It decodes the pac
 4 MB texture memory, because the game writes textures in one format and reads them in another. No processor is
 interpreted and no emulator code is used. Drawing happens at any resolution (`render_scale`).
 
-## Rules
+## Threads
 
+On the console the processor, the vertex unit and the drawing chip work side by side, and the game waits for a signal
+when a transfer ends. The port keeps that contract with three threads, each strictly in order:
+
+1. the translated game, sound and input;
+2. vertex programs (`frontend.cpp`);
+3. drawing packets, textures and Direct3D (`scene.cpp`, `render_d3d11.cpp`).
+
+The game learns that a transfer ended only when it really has. Tests in virtual time (`PK_SPEED=0`) use one thread, so
+that the same input always gives the same run. `PK_ONE_THREAD=1` does it at normal speed, to look for ordering faults.
+
+Vertex programs are translated twice: a fast version that starts only at known places, and a complete one that can start
+anywhere. The fast one hands over to the complete one when needed, so a missing entry costs speed, never correctness.
+
+## Rules
 - Translated code is ordinary compiled C++. There is no instruction interpreter.
 - An unimplemented service stops with its name and caller instead of inventing a result.
   Exceptions, all listed in the log or here: reverb has no effect; points and lines are not drawn (seen only once, at

@@ -91,6 +91,7 @@ void rt_unhandled(Ctx&, u32 pc, u32 w) { rt_stop("untranslated instruction", pc,
 void rt_poll(Ctx& c, u32 pc) {
     c.budget = kBudget;
     g_polls++;
+    kernel_busy();
     kernel_poll();
     g_poll_pc = pc; g_poll_ra = c.r[31].uw[0];
 }
@@ -103,7 +104,7 @@ u32 rt_timer0_period() { return (g_timer0[1] & 0x180) == 0x180 ? g_timer0[2] : 0
 
 u32 rt_mfc0(Ctx&, int r) {
     if (r == 12) return g_status;
-    if (r == 9) return (u32)((std::chrono::steady_clock::now() - g_start).count() * 294912 / 1000000);
+    if (r == 9) return (u32)(u64)(kernel_seconds() * 294912000.0);
     return 0;
 }
 void rt_mtc0(Ctx&, int r, u32 v) { if (r == 12) g_status = v; }
@@ -125,6 +126,8 @@ std::string rt_guest_string(u32 a, size_t limit) {
     return s;
 }
 
+void rt_float_mode() { _mm_setcsr(_mm_getcsr() | 0x8040 | 0x6000); }    // flush denormals, round toward zero; per thread
+
 bool rt_load_game(const char* executable, int seconds) {
     FILE* f = fopen(executable, "rb");
     if (!f) { puts("cannot open game executable"); return false; }
@@ -132,7 +135,7 @@ bool rt_load_game(const char* executable, int seconds) {
     size_t got = fread(g_ram + g_image_base, 1, g_image_size, f);
     fclose(f);
     if (got != g_image_size) { puts("game executable is truncated"); return false; }
-    _mm_setcsr(_mm_getcsr() | 0x8040 | 0x6000); // flush denormals, round toward zero
+    rt_float_mode();
     g_seconds = seconds;
     g_start = std::chrono::steady_clock::now();
     return true;

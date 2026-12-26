@@ -12,11 +12,13 @@ $disc = 'assets\extracted\disc\game.bin'
 Add-Job1 'arithmetic' 'build\dev\guest_math_test.exe' @('-')
 Add-Job1 'card_and_pad' 'build\dev\service_test.exe' @('assets\extracted\files\SLUS_204.78', "temp\card_$stamp")
 foreach ($v in @(@('LOGOS', 685), @('PKLOGO', 271), @('DEMO', 901), @('INTRO', 7969), @('OUTRO', 1204))) { Add-Job1 "video_$($v[0])" 'build\dev\video_test.exe' @($disc, "\VIDEOS\$($v[0]).PSS", $v[1]) }
-$jobs.Values | Wait-Process -Timeout 120
+Add-Job1 'playthrough' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\playthrough_test.ps1')
+$jobs.Keys | Where-Object { $_ -ne 'playthrough' } | ForEach-Object { $jobs[$_] } | Wait-Process -Timeout 120
 Add-Job1 'start_up' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\boot_test.ps1')
 $jobs['start_up'] | Wait-Process -Timeout 90
 Add-Job1 'levels' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\levels_test.ps1')
 $jobs['levels'] | Wait-Process -Timeout 200
+$jobs['playthrough'] | Wait-Process -Timeout 600
 $failed = 0
 foreach ($n in $jobs.Keys) {
     $ok = $jobs[$n].ExitCode -eq 0

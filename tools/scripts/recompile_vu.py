@@ -19,7 +19,10 @@ if len(sys.argv) > 3:
         if w >> 16 in (0x1400, 0x1500) and w & 0xFFFF < 2048:
             extra.add(w & 0xFFFF)
 X = "xyzw"
-
+# Starts reached through jump tables, as reported by boot_probe ("starts left to the slow translation").
+# A missing one costs speed, never correctness.
+TABLE_STARTS = {"vu1_f030ec62cebd19e6": {0x11, 0x13, 0x2D, 0x2F, 0x34, 0x3D, 0x3F, 0x44, 0x48, 0x4C, 0x4F, 0x51, 0x94, 0x14B, 0x32B,
+                                         0x15, 0x31, 0x41, 0x34E, 0x2eb}}
 
 def s11(v):
     return (v & 0x7FF) - ((v & 0x400) << 1)
@@ -47,21 +50,26 @@ def upper(w):
     o = Ins()
     fn, dest, ft, fs, fd = w & 63, fields(w >> 21 & 15), w >> 16 & 31, w >> 11 & 31, w >> 6 & 31
     bc = w & 3
-    F = lambda r, i: f"vin(s.vf[{r}].f[{i}])"
-    A = lambda i: f"s.acc.f[{i}]"
+    # Component "v" stands for all four at once.
+    F = lambda r, i: f"vin(vl(s.vf[{r}]))" if i == "v" else f"vin(s.vf[{r}].f[{i}])"
+    A = lambda i: "vl(s.acc)" if i == "v" else f"s.acc.f[{i}]"
+    wide = lambda text: re.sub(r"\bs\.([qi])\b", r"_mm_set1_ps(s.\1)", text)
 
     def make(e, to, reads):
         o.rd = reads
         o.vf = None if to == "acc" else fd
         o.fields = dest
-        o.pre = "V128 U=" + ("s.acc" if to == "acc" else f"s.vf[{fd}]") + ";" + \
-            "".join(f"U.f[{i}]=vfix({e(i)});" for i in dest)
+        old = "s.acc" if to == "acc" else f"s.vf[{fd}]"
+        try:
+            o.pre = f"V128 U=vsel<{sum(1 << i for i in dest)}>({old},vfix({wide(e('v'))}));"
+        except TypeError:       # the outer product mixes components
+            o.pre = f"V128 U={old};" + "".join(f"U.f[{i}]=vfix({e(i)});" for i in dest)
         o.code = "s.acc=U;" if to == "acc" else (f"s.vf[{fd}]=U;" if fd else "")
         o.flags = True
         o.mask = w >> 21 & 15
         return o
     S = lambda i: F(fs, i)
-    TB = lambda i: F(ft, bc)
+    TB = lambda i: f"_mm_set1_ps({F(ft, bc)})" if i == "v" else F(ft, bc)
     T = lambda i: F(ft, i)
     rs = [(fs, i) for i in dest]
     rb, rt = rs + [(ft, bc)], rs + [(ft, i) for i in dest]
@@ -248,7 +256,7 @@ def lower(w, pc):
     raise ValueError(f"lower {w:08x} at {pc:x}")
 
 
-def translate(name, img, entries):
+def translate(name, img, entries, full=None):
     n = len(img) // 8
     pairs = [struct.unpack_from("<II", img, i * 8) for i in range(n)]
     last = max((i for i, p in enumerate(pairs) if p != (0, 0)), default=0)
@@ -290,17 +298,68 @@ def translate(name, img, entries):
     use_mac = any(ins[p][1].kind == "flag" and "s.mac" in ins[p][1].code for p in seen)
     use_status = any(ins[p][1].kind == "flag" and "s.status" in ins[p][1].code for p in seen)
 
+    # Arithmetic flags are rarely read. A reader sees the flags of an instruction at least four cycles
+    # older, so only the last four that set flags before it (on any path) can matter.
+    follow = {}
+    for p in seen:
+        u, l, end = ins[p]
+        before = ins.get(p - 1)
+        nxt = {p + 1}
+        if before and before[1].kind == "branch": nxt.add(before[1].target)
+        if end or l.kind == "jump" or (before and (before[2] or before[1].kind == "jump")): nxt.add(None)
+        follow[p] = nxt
+    reads = {p for p in seen if ins[p][1].kind == "flag" and re.search(r"s\.(mac|status)", ins[p][1].code)}
+    ahead, changed = {}, True   # how many earlier flag settings still matter, just before each instruction
+    behind = {}
+    while changed:
+        changed = False
+        for p in sorted(seen, reverse=True):
+            after = max(4 if q is None or q not in seen else ahead.get(q, 0) for q in follow[p])
+            here = max(after - 1, 0) if ins[p][0].flags else after
+            if p in reads: here = 4
+            behind[p] = after
+            if ahead.get(p, 0) != here: ahead[p] = here; changed = True
+    sticky = any("0xfc0" in ins[p][1].code or ins[p][1].kind == "flag" and "s.status" in ins[p][1].code for p in seen)
+    needed = {p for p in seen if ins[p][0].flags and (sticky or behind[p] > 0)}
+
+    # A result is ready four cycles later. The delay needs tracking only between instructions that can run
+    # less than four steps apart; places reached through tables count as "anything may have just happened".
+    everything = {(r, i) for r in range(33) for i in range(4)} | {("i", r) for r in range(16)}
+    writes, uses = {}, {}
+    for p in seen:
+        u, l, _ = ins[p]
+        writes[p] = {(h.vf, i) for h in (u, l) if h.vf for i in h.fields} | ({("i", l.viw)} if l.ilw and l.viw else set())
+        uses[p] = {tuple(r) for r in u.rd + l.rd if r[0]} | {("i", r) for r in l.vir if r}
+    back = {p: set() for p in seen}
+    for p in seen:
+        for q in follow[p]:
+            if q in back: back[q].add(p)
+
+    def near(edges, sets, open_ends):
+        ring = [{p: set() for p in seen} for _ in range(4)]
+        for step in range(1, 4):
+            for p in seen:
+                got = set(everything) if p in open_ends else set()
+                for q in edges[p]:
+                    if q in seen: got |= sets[q] if step == 1 else ring[step - 1][q]
+                    else: got = set(everything)
+                ring[step][p] = got
+        return {p: ring[1][p] | ring[2][p] | ring[3][p] for p in seen}
+    recent = near(back, writes, {e for e in entries if e in seen})
+    soon = near(follow, uses, set())
+
     def body(p):
         u, l, _ = ins[p]
         t = []
-        rd = sorted(set(r for r in u.rd + l.rd if r[0]))
+        rd = sorted(set(r for r in u.rd + l.rd if r[0] and tuple(r) in recent[p]))
+        waits = sorted(r for r in l.vir - {0} if ("i", r) in recent[p])
         if rd: t.append("vu_wait(c," + ",".join(f"s.ready[{r}][{i}]" for r, i in rd) + ");")
-        if l.vir - {0} : t.append("vu_wait(c," + ",".join(f"R[{r}]" for r in sorted(l.vir - {0})) + ");")
+        if waits: t.append("vu_wait(c," + ",".join(f"R[{r}]" for r in waits) + ");")
         if l.kind in ("div", "waitq"): t.append("if(s.q_at>c)c=s.q_at;")
         if l.kind in ("efu", "waitp"): t.append("if(s.p_at>c)c=s.p_at;")
         if "s.q" in u.pre or l.kind == "div": t.append("vu_q(s,c);")
         if l.kind in ("readp", "efu"): t.append("vu_p(s,c);")
-        if l.kind == "flag": t.append("vu_flags(s,c);")
+        if l.kind == "flag": t.append("vu_flags(s,c);" + ("vu_mac(s,c);" if not sticky and "s.mac" in l.code else ""))
         if l.imm is not None: t.append(f"s.i=vu_bits({l.imm:#x}u);")
         t.append(u.pre)
         nxt = ins.get(p + 1)
@@ -313,16 +372,20 @@ def translate(name, img, entries):
             else:
                 t.append(l.code)
         t.append(u.code)
-        if u.flags and (use_mac or use_status): t.append(f"vu_push_mac(s,c,U,{u.mask});")
+        if u.flags and (use_mac or use_status) and p in needed: t.append(f"vu_push_mac(s,c,U,{u.mask});" if sticky else f"vu_keep_mac(s,c,U,{u.mask});")
         for h in (u, l):
-            if h.vf: t.append("".join(f"s.ready[{h.vf}][{i}]=c+4;" for i in h.fields))
-        if l.ilw and l.viw: t.append(f"R[{l.viw}]=c+4;")
+            if h.vf: t.append("".join(f"s.ready[{h.vf}][{i}]=c+4;" for i in h.fields if (h.vf, i) in soon[p]))
+        if l.ilw and l.viw and ("i", l.viw) in soon[p]: t.append(f"R[{l.viw}]=c+4;")
         t.append("c++;")
         return "{" + "".join(t) + "}"
-    o = [f"static void {name}(VuState& s,u32 entry){{", "u32 c=0;u32 R[16]{};vu_begin(s);", "again:switch(entry){"]
+    # The fast version only starts at places known to be used, which lets the compiler combine instructions.
+    # Anywhere else it hands over, in mid-program, to the full version, where every instruction is a start.
+    head = "u32 c=0;u32 R[16]{};vu_begin(s);" if full else "u32 c=0;u32 R[16]{};if(s.handed){c=s.kept_c;memcpy(R,s.kept_r,64);s.handed=false;}else vu_begin(s);"
+    o = [f"static void {name}(VuState& s,u32 entry){{", head, "again:switch(entry){"]
     live = sorted(x for x in labels if x in seen)
     o += [f"case {x}:goto L{x};" for x in live]
-    o.append("default:s.resume=entry;rt_stop(\"vertex program jumped to unknown code\",entry,0);}")
+    if full: o.append(f"default:s.kept_c=c;memcpy(s.kept_r,R,64);s.handed=true;vu_note_start(entry);return {full}(s,entry);}}")
+    else: o.append("default:s.resume=entry;rt_stop(\"vertex program jumped to unknown code\",entry,0);}")
     order, prev = sorted(seen), None
     done = set()
     for p in order:
@@ -339,7 +402,7 @@ def translate(name, img, entries):
             o.append(f"{{bool taken=true;u32 to=0;(void)to;if(c>4000000u)vu_stuck(s,{p});")
             if l.target == p:       # waits for a signal from the main program: hand control back until then
                 o.append(f"if({cond}){{s.waiting=true;s.resume={p};return;}}s.waiting=false;")
-            rw = [r for r in sorted(l.vir - {0})]
+            rw = [r for r in sorted(l.vir - {0}) if ("i", r) in recent[p]]
             if rw: o.append("vu_wait(c," + ",".join(f"R[{r}]" for r in rw) + ");")
             o.append(f"to={cond};" if l.kind == "jump" else f"taken={cond};")
             o.append("s.vi_old_reg=0;")
@@ -363,7 +426,7 @@ def translate(name, img, entries):
             elif p + 1 in done or p + 1 in live: o.append(f"goto L{p + 1};" if p + 1 in live else f"entry={p + 1};goto again;")
     o.append("}")
     # A delay slot reached both ways was skipped above unless it is a label; labels are always emitted.
-    print(f"{name}: {len(seen)} instructions, {len(live)} starts, flags mac={use_mac} status={use_status}, "
+    print(f"{name}: {len(seen)} instructions, {len(live)} starts, flags mac={use_mac} status={use_status} set by {len(needed)} of {sum(ins[p][0].flags for p in seen)}, "
           f"undecodable reached {reach_bad}")
     return "\n".join(o), first, last + 1
 
@@ -377,9 +440,10 @@ for b in sorted(src.glob("vu*.bin")):
     ent = {int(x, 16) for x in b.with_suffix(".txt").read_text().split()}
     ent |= {e for e in extra if e < len(img) // 8} if unit == 1 else set()
     # Programs also jump through tables held in data, so any instruction can be a start.
-    ent |= set(range(len(img) // 8))
     name = "program_" + re.sub(r"\W", "_", b.stem)
-    code, first, count = translate(name, img, ent)
+    code, first, count = translate(name + "_full", img, ent | set(range(len(img) // 8)))
+    text.append(code)
+    code, first, count = translate(name, img, ent | TABLE_STARTS.get(b.stem, set()), name + "_full")
     text.append(code)
     table.append(f"{{{fnv(img[first * 8:(first + count) * 8]):#x}ull,{first},{count},{name}}},")
 text.append("const VuEntry g_vu_programs[]={" + "".join(table) + "{0,0,0,nullptr}};")

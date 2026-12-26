@@ -7,6 +7,10 @@
 #include <string>
 
 [[noreturn]] void rt_stop(const char* why, u32 a, u32 b);
+double kernel_idle_ms();
+bool kernel_waiting();                        // asked at a vertical blank: is the game between two pictures?
+void kernel_pause();                          // about a millisecond of game time
+void rt_float_mode();                         // the console's rounding rules, for the calling thread
 void rt_count_syscall(s32 n);
 u32 rt_timer0_period();                          // compare value, or 0 while the timer is off
 void rt_check_time();
@@ -21,13 +25,15 @@ u64 kernel_vblanks();
 u32 kernel_current_thread();
 
 void kernel_on_vblank(void (*fn)(u64 count));
-void kernel_set_speed(double factor);
+void kernel_set_speed(double factor);            // zero: as fast as possible, without losing pictures
+void kernel_busy();                              // a long computation without waiting
 double kernel_seconds();
 void kernel_wake(u32 thread);
 void kernel_dma_done(u32 channel);
 void kernel_sleep();
 
 bool services_open_disc(const char* path);
+void services_on_text(void (*fn)(const std::string&)); // the game's own log messages
 bool services_loading(u64 now);                  // the disc was read during the last few pictures
 bool services_find_file(const std::string& path, u32& lba, u32& size);
 bool services_read_bytes(u32 lba, u32 offset, u8* out, u32 size);
@@ -40,6 +46,7 @@ bool sound_dma(u32 dest, u32 src, u32 size);
 void sound_advance(double seconds);
 bool sound_quiet();
 void sound_report();
+u32 sound_memory_used();
 void sound_set_output(void (*sink)(const s16* stereo, u32 frames)); // 48 kHz
 void sound_set_volume(float master, float music, float effects);
 void sound_video(const u8* adpcm, size_t bytes);  // stereo at 22050 Hz; null ends the video's sound

@@ -1,8 +1,8 @@
 # PK: Out of the Shadows - native PC port (in development)
 
 **Playable in a development build, not finished.** The original game code is translated to native x64. Menus, saves,
-videos, sound, keyboard, controllers and all 15 maps run in a window at 60 pictures per second. Nobody has played it
-from start to end yet, and there is no launcher.
+videos, sound, keyboard, controllers and all 15 maps run in a window at 60 pictures per second. Automatic tests reach
+every ending up to the credits; nobody has played it by hand from start to end yet, and there is no launcher.
 
 Start it with `build\dev\pk_game_dev.exe` after following `BUILD_INSTRUCTIONS.md`.
 

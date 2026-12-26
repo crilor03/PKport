@@ -36,6 +36,7 @@ struct DrawState {
 };
 
 bool render_open(void* window, u32 width, u32 height, u32 scale);
+bool render_ready();
 void render_resize(u32 width, u32 height);
 bool render_has_image(u64 key);
 void render_add_image(u64 key, u32 w, u32 h, const u32* rgba);

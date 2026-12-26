@@ -11,11 +11,13 @@
 | 7 | Native renderer: 2D | A real menu screen is visible | Done |
 | 8 | Native renderer: 3D | A level is drawn correctly | Done |
 | 9 | Input, audio playback, video | First level playable with sound | Done; a physical controller and the sound by ear are still to be checked by the user |
-| 10 | Full playthrough | Every level can be finished | **Next** |
-| 11 | PC options | Resolution, widescreen, high refresh rate | |
+| 10 | Full playthrough | Every level can be finished | Done in automatic tests: every ending, the boss, the final video and the credits run in one continuous game. Not yet played by a person from start to end |
+| 11 | PC options | Resolution, widescreen, high refresh rate | **Next** |
 | 12 | Launcher, mods, saves | Every section connected to the engine | |
 | 13 | RetroAchievements (Casual only) | Official set unlocks in real play | |
 | 14 | Final validation | Section 8 of the brief passes; then `PK Launcher.exe` | |
 
-Risk now lies in milestone 10: code paths nobody has reached yet.
+What milestone 10 proves and what it does not: `tests/playthrough.txt` carries the hero to each exit and marks fights as
+won. The paths between start and exit were exercised only by a random automatic player, which does not get far. Puzzles,
+platforms and complete fights still need a person.
 Waiting on the user: the layout sketch at `reference/launcher-layout.png`, needed for milestone 12.

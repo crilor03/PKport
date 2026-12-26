@@ -329,6 +329,7 @@ bool render_open(void* window, u32 width, u32 height, u32 scale) {
     return check(dev->CreateBuffer(&v, nullptr, vertices.put()), "vertex buffer") && check(dev->CreateBuffer(&k, nullptr, constants.put()), "constants") &&
            check(dev->CreateRasterizerState(&r, raster.put()), "rasterizer");
 }
+bool render_ready() { return (bool)dev; }
 void render_resize(u32 w, u32 h) {
     if (!swap || !w || !h || (w == g_win_w && h == g_win_h)) return;
     ctx->OMSetRenderTargets(0, nullptr, nullptr);

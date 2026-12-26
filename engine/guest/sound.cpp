@@ -16,8 +16,9 @@
 
 namespace {
 // --- memory of the sound processor -------------------------------------------
-constexpr u32 kBase = 0x20000, kEnd = 0x1e0000;
-u8 g_mem[0x200000];
+// Larger than the console's 2 MB, so that long sessions cannot run out through fragmentation.
+constexpr u32 kBase = 0x400000, kEnd = 0xc00000;
+u8 g_mem[0xc00000];
 std::map<u32, u32> g_blocks;                    // address -> size
 
 u32 alloc(u32 size) {
@@ -426,8 +427,11 @@ bool sound_quiet() {
     for (auto& [id, s] : g_streams) if (s->playing && !s->paused) return false;
     return true;
 }
+u32 sound_memory_used() { u32 n = 0; for (auto& [a, size] : g_blocks) n += size; return n; }
 void sound_report() {
-    size_t loaded = 0, bytes = 0;
+    size_t loaded = 0, bytes = 0, used = 0;
+    for (auto& [a, n] : g_blocks) used += n;
+    printf("sound memory: %zu bytes in %zu blocks\n", used, g_blocks.size());
     for (auto& [id, s] : g_samples) { loaded += s->loaded; bytes += s->data.size(); }
     printf("sound: %zu samples, %zu loaded, %zu bytes, %zu voices\n", g_samples.size(), loaded, bytes, g_voices.size());
     for (auto& [id, s] : g_streams)

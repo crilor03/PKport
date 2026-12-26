@@ -1,5 +1,6 @@
 // Native replacements for the console's system services: threads (Windows
 // fibers), semaphores, interrupt callbacks and vertical-blank timing.
+#include "frontend.h"
 #include "runtime.h"
 #include "scene.h"
 
@@ -29,13 +30,17 @@ struct Handler { u32 cause, fn, arg, gp; bool dmac; };
 Thread g_threads[64];
 Sema g_semas[256];
 std::vector<Handler> g_handlers;
-u32 g_dma_pending;
+u32 g_dma_pending, g_alarm_id;
 void (*g_on_vblank)(u64);
 u32 g_cur = 1, g_heap_end, g_intc_mask, g_dmac_mask, g_vsync_flag, g_vsync_csr, g_sif_reg[32];
 u64 g_order, g_vblanks;
+bool g_waiting;                                 // every thread waits: the game has finished its picture
+std::chrono::steady_clock::duration g_idle{0};     // spent waiting for the next picture
 bool g_in_irq;
 void* g_main_fiber;
 std::chrono::nanoseconds g_skipped{0};          // time jumped over while loading
+bool g_virtual;                                 // tests: time passes only when the game waits
+std::chrono::nanoseconds g_virtual_time{0};
 double g_speed = 1;                             // tests can run the console clock faster than real time
 struct Clock {
     using duration = std::chrono::nanoseconds;
@@ -44,10 +49,13 @@ struct Clock {
     using time_point = std::chrono::time_point<Clock>;
     static constexpr bool is_steady = true;
     static time_point now() {
+        if (g_virtual) return time_point(g_virtual_time);
         static const auto start = std::chrono::steady_clock::now();
         return time_point(duration((rep)(std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() * g_speed)) + g_skipped);
     }
 };
+struct Alarm { Clock::time_point due; u32 id, fn, time, arg, gp; };
+std::vector<Alarm> g_alarms;
 Clock::time_point g_next_vblank, g_next_tick, g_last_service;
 constexpr auto kField = std::chrono::nanoseconds(16683350);     // 59.94 Hz
 
@@ -72,6 +80,21 @@ void run_irq(u32 cause, bool dmac = false) {
 
 void service_time() {
     if (g_in_irq) return;
+    for (size_t i = 0; i < g_alarms.size();) {
+        if (g_alarms[i].due > Clock::now()) { i++; continue; }
+        Alarm a = g_alarms[i];
+        g_alarms.erase(g_alarms.begin() + (long long)i);
+        g_in_irq = true;
+        static Ctx c;
+        c = Ctx{};
+        c.vf[0].f[3] = 1.0f;
+        c.budget = 1 << 30;
+        c.r[4].sd[0] = (s32)a.id; c.r[5].sd[0] = (s32)a.time; c.r[6].sd[0] = (s32)a.arg;
+        c.r[28].sd[0] = (s32)a.gp; c.r[29].sd[0] = 0x81ff0;
+        rt_dispatch(c, a.fn);
+        g_in_irq = false;
+    }
+    gfx_poll();
     while (g_dma_pending) {
         u32 i = (u32)__builtin_ctz(g_dma_pending);
         g_dma_pending &= ~(1u << i);
@@ -119,12 +142,16 @@ void reschedule() {
     auto idle_since = Clock::now();
     while (n < 0) {
         auto now = Clock::now();
-        if (now - idle_since > std::chrono::seconds(3)) rt_stop("deadlock: every thread is waiting", g_cur, g_threads[g_cur].sema);
+        auto from = std::chrono::steady_clock::now();
+        if (now - idle_since > std::chrono::seconds(30)) rt_stop("deadlock: every thread is waiting", g_cur, g_threads[g_cur].sema);
+        if (g_virtual) g_virtual_time += std::chrono::milliseconds(1);
         // The game reads the disc in small steps, one per picture. When everything is waiting for
         // that and nothing is audible, go straight to the next step.
-        if (now < g_next_vblank && services_loading(g_vblanks) && sound_quiet()) g_skipped += g_next_vblank - now;
-        else if (now < g_next_vblank) Sleep(1);
+        else if (now < g_next_vblank && services_loading(g_vblanks) && sound_quiet()) g_skipped += g_next_vblank - now;
+        else if (now < g_next_vblank) { gfx_wait(1); g_idle += std::chrono::steady_clock::now() - from; }          // or until the drawing thread has news
+        g_waiting = true;
         service_time();
+        g_waiting = false;
         n = best_ready();
     }
     if ((u32)n == g_cur) return;
@@ -160,8 +187,12 @@ bool signal(u32 id) {
 }
 } // namespace
 
+double kernel_idle_ms() { return std::chrono::duration<double, std::milli>(g_idle).count(); }
 u64 kernel_vblanks() { return g_vblanks; }
-void kernel_set_speed(double factor) { g_speed = factor; }
+void kernel_set_speed(double factor) { if (factor <= 0) g_virtual = true; else g_speed = factor; }
+void kernel_busy() { if (g_virtual) g_virtual_time += std::chrono::microseconds(300); }
+bool kernel_waiting() { return g_waiting; }
+void kernel_pause() { if (g_virtual) g_virtual_time += std::chrono::milliseconds(1); else Sleep(1); }
 double kernel_seconds() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
 void kernel_on_vblank(void (*fn)(u64)) { g_on_vblank = fn; }
 u32 kernel_current_thread() { return g_cur; }
@@ -218,7 +249,15 @@ static void profile() {
             ResumeThread(target);
             hits[c.Rip - base]++;
         }
-        if (FILE* f = fopen("temp/profile.txt", "w")) { for (auto& [a, n] : hits) fprintf(f, "%llx %u\n", (unsigned long long)a, n); fclose(f); }
+        if (FILE* f = fopen("temp/profile.txt", "w")) { for (auto& [a, n] : hits) {
+                HMODULE lib = nullptr;
+                char name[MAX_PATH] = "?";
+                GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)(a + base), &lib);
+                if (lib && (u64)lib != base) { GetModuleFileNameA(lib, name, MAX_PATH); fprintf(f, "%s+%llx %u\n", strrchr(name, '\\') + 1, (unsigned long long)(a + base - (u64)lib), n); }
+                else fprintf(f, "%llx %u\n", (unsigned long long)a, n);
+            }
+            fclose(f);
+        }
         return 0;
     }, nullptr, 0, nullptr);
 }
@@ -235,6 +274,7 @@ void kernel_boot(void (*body)(Ctx&)) {
     t.ctx.budget = 1 << 16;
     g_last_service = Clock::now();
     g_next_vblank = g_last_service + kField;
+    if (!g_virtual && !getenv("PK_ONE_THREAD")) gfx_start_threads();     // tests in virtual time stay repeatable
     body(t.ctx);
 }
 
@@ -253,6 +293,13 @@ void rt_syscall(Ctx& c) {
     s32 k = n < 0 ? -n : n;                     // negative numbers are the interrupt-safe variants
     switch (k) {
     case 2: ret(0); break;                      // display mode: the native window decides this
+    case 4: rt_stop("the game asked to exit", a0, 0);
+    case 252: {                                 // call back after a number of picture lines
+        g_alarms.push_back({Clock::now() + std::chrono::nanoseconds(u64(a0 & 0xffff) * 63556), ++g_alarm_id, a1, a0 & 0xffff, a2, c.r[28].uw[0]});
+        ret(g_alarm_id);
+        break;
+    }
+    case 253: { size_t n0 = g_alarms.size(); std::erase_if(g_alarms, [&](auto& a) { return a.id == a0; }); ret(n0 == g_alarms.size() ? -1 : 0); break; }
     case 16: case 18: g_handlers.push_back({a0, a1, a3, c.r[28].uw[0], k == 18}); ret((s64)g_handlers.size()); break;
     case 17: case 19:
         if (a1 && a1 <= g_handlers.size()) g_handlers[a1 - 1].cause = ~0u;

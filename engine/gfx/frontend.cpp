@@ -4,11 +4,16 @@
 #include "scene.h"
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -61,6 +66,60 @@ template <class Sink> void walk(Channel& ch, Sink sink) {
     rt_stop("graphics list never ends", ch.tadr, 0);
 }
 
+// --- threads -------------------------------------------------------------------
+// On the console the program, the vertex unit and the drawing chip work side by side, and the program waits
+// for the signal that a transfer ended. The same happens here with two threads, each strictly in order:
+// the first runs the vertex programs, the second decodes their output and talks to Direct3D.
+struct Worker {
+    std::mutex lock;
+    std::condition_variable wake, idle;
+    std::deque<std::function<void()>> jobs;
+    bool busy = false;
+    std::atomic<u64> spent{0};      // nanoseconds at work
+    void loop() {
+        std::unique_lock l(lock);
+        for (;;) {
+            wake.wait(l, [&] { return !jobs.empty(); });
+            auto job = std::move(jobs.front());
+            jobs.pop_front();
+            busy = true;
+            l.unlock();
+            auto from = std::chrono::steady_clock::now();
+            job();
+            job = nullptr;
+            spent += (u64)std::chrono::nanoseconds(std::chrono::steady_clock::now() - from).count();
+            l.lock();
+            busy = false;
+            if (jobs.empty()) idle.notify_all();
+        }
+    }
+    void add(std::function<void()> job) { std::lock_guard l(lock); jobs.push_back(std::move(job)); wake.notify_one(); }
+    void finish() { std::unique_lock l(lock); idle.wait(l, [&] { return jobs.empty() && !busy; }); }
+} g_vertices, g_drawing;
+bool g_threads_on;
+std::mutex g_ended_lock;
+std::condition_variable g_ended_signal;
+std::vector<std::pair<u32, Channel>> g_ended;
+std::atomic<bool> g_any_ended{false};
+void draw_job(std::function<void()> job) { if (g_threads_on) g_drawing.add(std::move(job)); else job(); }
+
+// Output of the vertex unit on its way to the drawing thread.
+struct Batch { std::vector<u8> data; std::vector<std::pair<u32, bool>> packets; };     // size, from a vertex program
+Batch g_batch;
+void send_batch() {
+    if (g_batch.packets.empty()) return;
+    draw_job([b = std::move(g_batch)] {
+        const u8* p = b.data.data();
+        for (auto [n, program] : b.packets) { if (program) scene_packet_alone(p, n); else scene_packet(p, n); p += n; }
+    });
+    g_batch = {};
+}
+void add_packet(const u8* p, u32 n) { g_batch.data.insert(g_batch.data.end(), p, p + n); }
+void end_packet(u32 n, bool program) {
+    g_batch.packets.push_back({n, program});
+    if (g_batch.data.size() > 1 << 18) send_batch();
+}
+
 // --- vertex packets: unpacks vertex data for the translated vertex programs ----
 struct Unit {
     VuState vu;
@@ -81,6 +140,7 @@ Unit g_vu0(4096), g_vu1(16384);
 struct Missing { std::vector<u8> micro; std::set<u32> entries; int unit; };
 std::map<u64, Missing> g_missing;
 std::map<u32, u64> g_calls;
+u32 g_slow_starts[2048];
 u64 g_kicks, g_packets;
 
 u64 fnv(const u8* p, size_t n) {
@@ -128,6 +188,19 @@ void unpack(Unit& u, u32 code, const u8* d) {
     if (!num) num = 256;
     u32 addr = (imm & 0x3ff) + (imm & 0x8000 ? u.tops : 0), cl = u.cl, wl = u.wl ? u.wl : 256;
     u32 bytes = vl == 3 ? 2 : (4u >> vl) * (vn + 1), cycle = 0;
+    if (!masked && !u.mode && cl >= wl && vl != 3 && vn) {  // plain vectors, the usual case
+        for (u32 n = 0; n < num; n++, d += bytes) {
+            u32 v[4]{};
+            if (vl == 0) memcpy(v, d, vn == 3 ? 16 : vn == 2 ? 12 : 8);
+            else if (vl == 1) for (u32 i = 0; i <= vn; i++) { u16 x; memcpy(&x, d + i * 2, 2); v[i] = zero ? x : (u32)(s32)(s16)x; }
+            else for (u32 i = 0; i <= vn; i++) v[i] = zero ? d[i] : (u32)(s32)(s8)d[i];
+            if (vn == 1) { v[2] = v[0]; v[3] = v[1]; }
+            memcpy(&u.mem[(addr & u.vu.mask) * 16], v, 16);
+            addr++;
+            if (++cycle >= wl) { cycle = 0; addr += cl - wl; }
+        }
+        return;
+    }
     for (u32 n = 0; n < num; n++) {
         u32 v[4]{};
         bool filling = wl > cl && cycle >= cl;
@@ -198,7 +271,7 @@ void vif(Unit& u, int unit, const u8* p, u32 n) {
             for (u32 i = 0; i < need; i++) u.micro[(imm * 8 + i) % u.micro.size()] = d[i];
             u.dirty = true;
             break;
-        case 0x50: case 0x51: scene_packet(d, need); g_packets++; break;
+        case 0x50: case 0x51: add_packet(d, need); end_packet(need, false); g_packets++; break;
         default:
             if (cmd < 0x60) rt_stop("unknown vertex packet command", code, unit);
             unpack(u, code, d);
@@ -209,11 +282,27 @@ void vif(Unit& u, int unit, const u8* p, u32 n) {
     if (n) u.pending.assign(p, p + n);
 }
 
+void ended(u32 base, const Channel& ch) {
+    std::lock_guard l(g_ended_lock);
+    g_ended.push_back({base, ch});
+    g_any_ended = true;
+    g_ended_signal.notify_all();
+}
+void run_vertices(Channel& ch) { walk(ch, [](const u8* p, u32 n, bool) { vif(g_vu1, 1, p, n); }); send_batch(); }
+void run_pictures(Channel& ch) { walk(ch, [](const u8* p, u32 n, bool tag) { if (!tag) scene_packet(p, n); }); }
+
 void start(u32 base) {
     Channel& ch = g_channels[base];
-    if (base == kVif1) walk(ch, [](const u8* p, u32 n, bool) { vif(g_vu1, 1, p, n); });
-    else if (base == kVif0) walk(ch, [](const u8* p, u32 n, bool) { vif(g_vu0, 0, p, n); });
-    else if (base == kGif) walk(ch, [](const u8* p, u32 n, bool tag) { if (!tag) scene_packet(p, n); });
+    if (g_threads_on && base == kVif1) {
+        g_vertices.add([ch]() mutable { run_vertices(ch); ended(kVif1, ch); });
+        return;
+    }
+    if (g_threads_on && base == kGif) {
+        g_vertices.add([ch] { draw_job([ch]() mutable { run_pictures(ch); ended(kGif, ch); }); });
+        return;
+    }
+    if (base == kVif1) run_vertices(ch);
+    else if (base == kGif) run_pictures(ch);    else if (base == kVif0) walk(ch, [](const u8* p, u32 n, bool) { vif(g_vu0, 0, p, n); });
     else if (base == kToSpr) walk(ch, [&](const u8* p, u32 n, bool tag) {
         if (tag) return;
         for (u32 i = 0; i < n; i += 16) memcpy(at(0x70000000u | ((ch.sadr + i) & 0x3ff0), 16), p + i, 16);
@@ -229,6 +318,36 @@ void start(u32 base) {
 }
 } // namespace
 
+void gfx_submit(std::function<void()> job) {
+    if (!g_threads_on) return job();
+    g_vertices.add([job = std::move(job)]() mutable { draw_job(std::move(job)); });
+}
+void gfx_finish() {
+    if (!g_threads_on) return;
+    g_vertices.finish();
+    g_drawing.finish();
+}
+void gfx_start_threads() {
+    if (g_threads_on) return;
+    g_threads_on = true;
+    std::thread([] { rt_float_mode(); g_vertices.loop(); }).detach();
+    std::thread([] { rt_float_mode(); g_drawing.loop(); }).detach();
+}
+void gfx_poll() {
+    if (!g_any_ended) return;
+    std::vector<std::pair<u32, Channel>> list;
+    { std::lock_guard l(g_ended_lock); list.swap(g_ended); g_any_ended = false; }
+    for (auto& [base, ch] : list) {
+        ch.chcr &= ~0x100u;
+        g_channels[base] = ch;
+        kernel_dma_done(base);
+    }
+}
+void gfx_load(double& vertices, double& drawing) { vertices = g_vertices.spent * 1e-6; drawing = g_drawing.spent * 1e-6; }
+void gfx_wait(u32 ms) {             // until a transfer ends, at most this long
+    std::unique_lock l(g_ended_lock);
+    g_ended_signal.wait_for(l, std::chrono::milliseconds(ms), [] { return g_any_ended.load(); });
+}
 void gfx_dma_write(u32 addr, u32 v) {
     u32 base = addr & ~0xf0u & 0xffffff00u;
     Channel& ch = g_channels[base];
@@ -243,9 +362,12 @@ void gfx_dma_write(u32 addr, u32 v) {
     }
 }
 u32 gfx_dma_read(u32 addr) {
+    gfx_poll();
     Channel& ch = g_channels[addr & 0xffffff00u];
     switch (addr & 0xff) {
-    case 0x00: return ch.chcr;
+    case 0x00:
+        if (g_threads_on && (ch.chcr & 0x100)) { gfx_wait(1); gfx_poll(); }   // the game asks again and again until it ends
+        return ch.chcr;
     case 0x10: return ch.madr;
     case 0x20: return ch.qwc;
     case 0x30: return ch.tadr;
@@ -253,10 +375,23 @@ u32 gfx_dma_read(u32 addr) {
     return 0;
 }
 
+void vu_note_start(u32 entry) { g_slow_starts[entry & 2047]++; }
 void vu_xgkick(VuState& s, u32 qword) {
     g_kicks++;
-    scene_packet_ring(s.mem, (s.mask + 1) * 16, (qword & s.mask) * 16);
-}
+    // The packet says how long it is; it may wrap around the unit's memory.
+    const u32 size = (s.mask + 1) * 16, start = (qword & s.mask) * 16;
+    u32 n = 0;
+    for (bool last = false; !last && n < size;) {
+        u64 tag; memcpy(&tag, s.mem + ((start + n) & (size - 1)), 8);
+        u32 loops = tag & 0x7fff, format = tag >> 58 & 3, regs = tag >> 60 ? (u32)(tag >> 60) : 16;
+        last = tag >> 15 & 1;
+        n += 16 + 16 * (format == 0 ? loops * regs : format == 1 ? (loops * regs + 1) / 2 : loops);
+    }
+    n = std::min(n, size);
+    u32 first = std::min(n, size - start);
+    add_packet(s.mem + start, first);
+    if (n > first) add_packet(s.mem, n - first);
+    end_packet(n, true);}
 
 static void vu0_step(Ctx& c, u32 addr, bool resume) {
     VuState& s = g_vu0.vu;
@@ -275,10 +410,13 @@ u8* gfx_vu0_memory() { return g_vu0.mem.data(); }
 u8* gfx_vu1_memory() { return g_vu1.mem.data(); }
 
 void gfx_report() {
+    gfx_poll();
     printf("graphics: %llu vertex program outputs, %llu direct packets, untranslated programs %zu\n",
            (unsigned long long)g_kicks, (unsigned long long)g_packets, g_missing.size());
     printf("  program starts:");
     for (auto& [a, n] : g_calls) printf(" %x x%llu", a, (unsigned long long)n);
+    printf("\n  starts left to the slow translation:");
+    for (u32 i = 0; i < 2048; i++) if (g_slow_starts[i]) printf(" %x x%u", i, g_slow_starts[i]);
     printf("\n");
     scene_report();
 }

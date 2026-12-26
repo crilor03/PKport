@@ -1,8 +1,10 @@
 #include "scene.h"
 
+#include "frontend.h"
 #include "render.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -75,6 +77,8 @@ struct Path { u32 loops = 0, nreg = 0, reg = 0, flg = 0; u64 regs = 0; bool eop 
 struct Upload { u32 x = 0, y = 0, carry = 0; bool active = false; u8 part[4]; } g_up;
 std::map<std::string, u64> g_notes;
 void note(const std::string& s) { g_notes[s]++; }
+std::map<const char*, u64> g_fixed_notes;                   // literals, counted often: no text is built
+void note(const char* s) { g_fixed_notes[s]++; }
 
 u32 bits(u64 v, int at, int n) { return (u32)(v >> at & ((1ull << n) - 1)); }
 
@@ -94,7 +98,8 @@ void upload(const u8* p, u32 n) {
             u32 x = dx + g_up.x, y = dy + g_up.y, px = x % l.pw, run = std::min({l.pw - px, w - g_up.x, (n - i) / size1});
             u32 page = c.base + ((y / l.ph) * c.width + x / l.pw) * 8192;
             const u32* row = &l.at[(y % l.ph) * l.pw + px];
-            for (u32 k = 0; k < run; k++, i += size1) memcpy(g_mem + (page + row[k] * size1) % kMemory, p + i, size1);
+            if (size1 == 4) for (u32 k = 0; k < run; k++, i += 4) memcpy(g_mem + (page + row[k] * 4) % kMemory, p + i, 4);
+            else for (u32 k = 0; k < run; k++) g_mem[(page + row[k]) % kMemory] = p[i++];
             for (u32 b = 0; b <= 8191; b += 8191) touch(page + b);
             g_up.x += run - 1;
             next();
@@ -168,6 +173,7 @@ std::map<std::pair<u64, u64>, Cached> g_cache;
 u64 mix(u64 h, u64 v) { h ^= v; h *= 0x9E3779B97F4A7C15ull; return h ^ h >> 29; }
 
 u64 texture(u64 tex0) {
+    if (!render_ready()) return 1;
     u32 block = bits(tex0, 0, 14), bw = bits(tex0, 14, 6), f = bits(tex0, 20, 6);
     u32 w = 1u << std::min(bits(tex0, 26, 4), 10u), h = 1u << std::min(bits(tex0, 30, 4), 10u);
     u32 csa = bits(tex0, 56, 4) * 16, colours = f == T8 || f == T8H ? 256 : f == T4 || f == T4HL || f == T4HH ? 16 : 0;
@@ -222,7 +228,8 @@ DrawState g_state;
 std::vector<Vertex> g_batch;
 bool g_dirty = true, g_skip = false;
 int g_effect = -1;                                         // whole-screen step that replaces the next drawing
-u64 g_draw_calls, g_triangles, g_frames;
+u64 g_draw_calls, g_triangles;
+std::atomic<u64> g_frames;
 std::map<std::string, u64> g_skips;
 struct Raw { float x, y, z; u8 color[4]; float s, t, q, u, v, fog; };
 Raw g_queue[3];
@@ -286,7 +293,7 @@ void update_state() {
         g_skip = true;
         g_effect = (int)Effect::KeepTopBit;
     } else if (mask && mask != 0xff000000u && mask != 0x00ffffffu && mask != 0xffffffffu) {
-        char t[60]; snprintf(t, sizeof t, "partial colour mask %08x approximated", mask); note(t);
+        char t[60]; snprintf(t, sizeof t, "partial colour mask %08x approximated", mask); note(std::string(t));
     }
     if (bits(test, 0, 1)) {
         s.alpha_test = (u8)bits(test, 1, 3);
@@ -321,7 +328,7 @@ void update_state() {
         else if (A == 1 && B == 0 && D == 0) { s.src = inv; s.dst = full; }
         else if (A == 1 && B == 2 && D == 2) { s.src = Factor::Zero; s.dst = full; }
         else if (A == B && D == 1) { s.src = Factor::Zero; s.dst = Factor::One; }
-        else if (!(A == B && D == 0)) { char t[60]; snprintf(t, sizeof t, "blend %02x not supported", bits(alpha, 0, 8)); note(t); }
+        else if (!(A == B && D == 0)) { char t[60]; snprintf(t, sizeof t, "blend %02x not supported", bits(alpha, 0, 8)); note(std::string(t)); }
     }
     if (prim >> 4 & 1 && !g_skip) {
         u32 f = bits(tex0, 20, 6), block = bits(tex0, 0, 14);
@@ -491,14 +498,10 @@ u32 shown() { u64 fb = g_display[0] & 2 ? g_display[9] : g_display[7]; return bi
 } // namespace
 
 void scene_packet(const u8* p, u32 n) { for (u32 at = 0; at + 16 <= n;) at += consume(p + at, n - at); }
-void scene_packet_ring(const u8* m, u32 size, u32 start) {
-    static std::vector<u8> t;
-    t.assign(m + start, m + size);
-    t.insert(t.end(), m, m + start);
+void scene_packet_alone(const u8* p, u32 n) {
     Path keep = g_path;                                     // vertex programs have their own packet stream
     g_path = {};
-    u32 at = 0;
-    do at += consume(t.data() + at, size - at); while (g_path.loops && at < size);
+    consume(p, n);
     g_path = keep;
 }
 void scene_display_write(u32 a, u64 v) {
@@ -511,21 +514,22 @@ void scene_hold(bool on) { g_hold = on; }
 void scene_vblank() {
     if (!g_flip || g_hold) return;
     g_flip = false;
-    g_frames++;
-    flush();
-    render_present(shown(), 448);
+    gfx_submit([picture = shown()] { flush(); render_present(picture, 448); g_frames++; });
 }
 void scene_trace(const char* path) {
+    gfx_finish();
     flush();
     if (g_trace) fclose(g_trace);
     g_trace = path ? fopen(path, "w") : nullptr;
     g_trace_index = 0;
 }
-bool scene_save(const char* png) { flush(); return render_save(shown(), 448, png); }
+bool scene_save(const char* png) { gfx_finish(); flush(); return render_save(shown(), 448, png); }
 u64 scene_shown() { return g_frames; }
 void scene_report() {
-    printf("  shown frames %llu, draw calls %llu, triangles %llu\n", (unsigned long long)g_frames, (unsigned long long)g_draw_calls, (unsigned long long)g_triangles);
+    printf("  shown frames %llu, draw calls %llu, triangles %llu\n", (unsigned long long)g_frames.load(), (unsigned long long)g_draw_calls, (unsigned long long)g_triangles);
     printf("  display: mode %llx, sources %llx %llx, areas %llx %llx\n", (unsigned long long)g_display[0], (unsigned long long)g_display[7],
            (unsigned long long)g_display[9], (unsigned long long)g_display[8], (unsigned long long)g_display[10]);
+    for (auto& [k, n] : g_fixed_notes) g_notes[k] += n;
+    g_fixed_notes.clear();
     for (auto& [k, n] : g_notes) printf("  note: %s x%llu\n", k.c_str(), (unsigned long long)n);
 }

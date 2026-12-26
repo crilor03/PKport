@@ -1,11 +1,15 @@
 // Runs the original program from its entry point until a missing service or the
 // time limit stops it. Buttons can be pressed on schedule to get past screens.
+#include "frontend.h"
 #include "render.h"
 #include "runtime.h"
 #include "scene.h"
 
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -28,16 +32,167 @@ static bool parse(const std::string& text) {    // "start@60,cross@200": held fo
     return true;
 }
 
+// "bot:seed" plays by itself: runs around, jumps, attacks, confirms messages. Same seed, same run.
+struct Bot {
+    u32 state = 1; u64 until = 0, from = 0; PadState now;
+    u32 random(u32 n) { state ^= state << 13; state ^= state >> 17; state ^= state << 5; return state % n; }
+    void read(PadState& s) {
+        u64 f = kernel_vblanks();
+        if (f < 600) { if (f >= 60 && f % 60 < 6) s.buttons = PadStart; return; }
+        if (f >= until) {
+            now = {};
+            until = f + 10 + random(70);
+            float angle = (random(3) ? (float)random(120) - 60 : (float)random(360)) * 3.14159f / 180;  // mostly forward
+            if (random(10)) { now.lx = (u8)(128 + 127 * std::sin(angle)); now.ly = (u8)(128 - 127 * std::cos(angle)); }
+            if (!random(4)) now.rx = random(2) ? 0 : 255;
+            static const u16 press[] = {PadCross, PadCross, PadCross, PadSquare, PadSquare, PadCircle, PadTriangle, PadR1, PadL1, PadR2, PadL2};
+            for (u32 i = random(3); i; i--) now.buttons |= press[random(11)];
+        }
+        s = now;
+        if (f % 24 < 10) s.buttons = 0;         // buttons are tapped, not held
+    }
+};
+static Bot g_bot;
+
+// Test aid: carries the hero to a place, as if the player had walked there. Everything after that
+// (leaving the level, saving, loading the next one) is done by the game itself.
+// The engine finds the sector of an object from its previous one, so a jump also needs the right sector:
+// among those whose box holds the place, the one with the highest priority, then the smallest.
+static u32 sector_at(u32 any, const float (&at)[3]) {
+    u32 best = 0;
+    float best_size = 0;
+    for (u32 s = rd<u32>(rd<u32>(any + 0x1C) + 8); s; s = rd<u32>(s + 0x14)) {
+        if (rd<u32>(s) != 4) continue;
+        u32 data = rd<u32>(s + 4), flags = rd<u32>(data + 0x64);
+        float size = 1;
+        bool inside = !(flags & 1);
+        for (u32 i = 0; i < 3; i++) {
+            float lo = rd<float>(data + 0x48 + 4 * i), hi = rd<float>(data + 0x54 + 4 * i);
+            inside = inside && lo <= at[i] && at[i] <= hi;
+            size *= hi - lo;
+        }
+        if (!inside) continue;
+        u32 now = flags >> 24 & 15, then = best ? rd<u32>(rd<u32>(best + 4) + 0x64) >> 24 & 15 : 0;
+        if (!best || now > then || (now == then && size < best_size)) { best = s; best_size = size; }
+    }
+    return best;
+}
+
+static void move_to_sector(u32 info, u32 sector) {   // list node: object, next, previous, list; list: first, last, count
+    u32 node = rd<u32>(info + 4), next = rd<u32>(node + 4), before = rd<u32>(node + 8), list = rd<u32>(node + 12);
+    if (!sector || rd<u32>(info) == sector) return;
+    wr<u32>(before ? before + 4 : list, next);
+    wr<u32>(next ? next + 8 : list + 4, before);
+    wr<u32>(list + 8, rd<u32>(list + 8) - 1);
+    list = rd<u32>(sector + 4);
+    before = rd<u32>(list + 4);
+    wr<u32>(node + 4, 0); wr<u32>(node + 8, before); wr<u32>(node + 12, list);
+    wr<u32>(before ? before + 4 : list, node);
+    wr<u32>(list + 4, node);
+    wr<u32>(list + 8, rd<u32>(list + 8) + 1);
+    wr<u32>(info, sector);
+}
+constexpr u32 HERO = 0xCA4688;
+// Hero, companion and camera live in the part of memory common to all levels.
+static void place_hero(float x, float y, float z) {
+    for (u32 who : {HERO, 0xC96A60u, 0xB433C0u}) {
+        u32 node = rd<u32>(rd<u32>(who + 4) + 12), dynamics = rd<u32>(who + 8), sector = rd<u32>(who + 0x20);
+        const float to[3] = {x, y, z};
+        if (who != 0xB433C0) move_to_sector(sector, sector_at(rd<u32>(sector), to));   // the camera finds its own
+        for (u32 at : {rd<u32>(node + 0x20) + 0x40, rd<u32>(node + 0x24) + 0x40, dynamics + 0xCC, dynamics + 0x12C, dynamics + 0x2FC, dynamics + 0x35C, sector + 8}) {
+            wr<float>(at, x); wr<float>(at + 4, y); wr<float>(at + 8, z);
+        }
+    }
+}
+// The same place for three pictures. If the engine had not switched the new sector on yet it switches the
+// hero off and resets it. Then it is switched on again, carried back, and the jump is repeated.
+static void place_hero_step(float x, float y, float z, bool& done) {
+    static u32 was[2], step, tries;
+    static float from[3];
+    if (!kernel_waiting()) return;              // in the middle of a picture half the engine would see the old place
+    u32 game = rd<u32>(HERO + 4), mind = rd<u32>(rd<u32>(rd<u32>(HERO + 12)) + 4), matrix = rd<u32>(rd<u32>(game + 12) + 0x20);
+    if (step == 0) {
+        was[0] = rd<u32>(mind + 8); was[1] = rd<u32>(mind + 12);
+        if (tries == 0) for (u32 i = 0; i < 3; i++) from[i] = rd<float>(matrix + 0x40 + 4 * i);
+    }
+    u32 now = step++;
+    if (now < 3) return place_hero(x, y, z);
+    if (now == 3) {
+        if (rd<u32>(game + 0x28) & 0x400) { step = tries = 0; done = true; return; }
+        wr<u32>(game + 0x28, rd<u32>(game + 0x28) | 0x400);
+        wr<u32>(mind + 8, was[0]); wr<u32>(mind + 12, was[1]);
+        if (++tries == 20) { printf("the hero cannot be placed there\n"); step = tries = 0; done = true; }
+    }
+    else if (now < 7) place_hero(from[0], from[1], from[2]);
+    else if (now > 20 + tries) step = 0;
+}
+// PK_TOUR=<file> plays through the maps in one run (see tests/playthrough.txt). Lines: map, frames since
+// that map began to load, then "go x y z", "poke address value" or "tap button every". Each step runs once.
+struct Step { std::string map; u64 at; std::string what; float x, y, z; u32 a, b; bool done; };
+static std::vector<Step> g_tour;
+static std::string g_map = "START";
+static u64 g_map_since;
+static int g_maps_seen;
+static bool tour_load(const char* file) {
+    FILE* f = fopen(file, "r");
+    if (!f) return false;
+    for (char line[200]; fgets(line, sizeof line, f);) {
+        char map[32], what[32], rest[100] = "", button[32] = "";
+        unsigned long long at;
+        if (line[0] == '#' || sscanf(line, "%31s %llu %31s %99[^\n]", map, &at, what, rest) < 3) continue;
+        Step s{map, at, what, 0, 0, 0, 0, 0, false};
+        bool ok = s.what == "go" ? sscanf(rest, "%f %f %f", &s.x, &s.y, &s.z) == 3 : s.what == "poke" ? sscanf(rest, "%x %x", &s.a, &s.b) == 2
+                : s.what == "tap" && sscanf(rest, "%31s %u", button, &s.b) == 2;
+        if (s.what == "tap") s.a = !strcmp(button, "cross") ? PadCross : !strcmp(button, "start") ? PadStart : !strcmp(button, "up") ? PadUp : !strcmp(button, "down") ? PadDown : !strcmp(button, "triangle") ? PadTriangle : 0;
+        if (!ok) { printf("cannot understand: %s", line); fclose(f); return false; }
+        g_tour.push_back(s);
+    }
+    fclose(f);
+    return true;
+}
+static void tour_text(const std::string& t) {
+    size_t cut = t.find("load area : GAMEBIN\\");
+    if (cut == std::string::npos) return;
+    std::string name = t.substr(t.find_last_of('\\') + 1);
+    while (!name.empty() && isspace((u8)name.back())) name.pop_back();
+    for (char& ch : name) ch = (char)toupper((u8)ch);
+    if (name == "FIX") return;
+    g_map = name; g_map_since = kernel_vblanks();
+    printf("tour: map %d %s at picture %llu, %u bytes of sound memory in use\n", ++g_maps_seen, name.c_str(), (unsigned long long)g_map_since, sound_memory_used());
+    fflush(stdout);
+    if (g_maps_seen > 1 && name == "MAP1") rt_stop("tour finished: back in the menu", g_maps_seen, 0);
+}
+static void tour_pad(PadState& s) {
+    u64 t = kernel_vblanks() - g_map_since;
+    for (auto& k : g_tour) if (k.what == "tap" && k.map == g_map && t >= k.at && (t - k.at) % k.b < 6) s.buttons |= (u16)k.a;
+}
+static void tour_picture() {
+    u64 t = kernel_vblanks() - g_map_since;
+    for (auto& k : g_tour) {
+        if (k.map != g_map || k.done || t < k.at) continue;
+        if (k.what == "go") place_hero_step(k.x, k.y, k.z, k.done);
+        else if (k.what == "poke") { wr<u32>(k.a, k.b); k.done = true; }
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 4) {
         puts("usage: boot_probe <game executable> <disc image> <memory card folder> [seconds] [button@frame,... or -] [first map]");
         return 1;
     }
-    if (argc > 5 && std::string(argv[5]) != "-") {
+    if (argc > 5 && std::string(argv[5]).starts_with("bot:")) {
+        g_bot.state = 2463534242u + (u32)atoi(argv[5] + 4) * 7919u;
+        pad_set_source([](PadState& s) { g_bot.read(s); }, [](u8, u8) {});
+    } else if (argc > 5 && std::string(argv[5]) != "-") {
         if (!parse(argv[5])) { puts("cannot understand the button schedule"); return 1; }
         pad_set_source([](PadState& s) {
             for (auto& p : g_presses) if (kernel_vblanks() >= p.frame && kernel_vblanks() < p.frame + 6) s.buttons |= p.button;
         }, [](u8, u8) {});
+    }
+    if (const char* t = getenv("PK_TOUR")) {
+        if (!tour_load(t)) { puts("cannot read the tour"); return 1; }
+        services_on_text(tour_text);
+        pad_set_source([](PadState& s) { tour_pad(s); }, [](u8, u8) {});
     }
     if (!services_open_disc(argv[2])) { puts("cannot open disc image"); return 1; }
     if (!memcard_open_folder(argv[3])) { puts("cannot open memory card folder"); return 1; }
@@ -50,20 +205,66 @@ int main(int argc, char** argv) {
     }
     if (const char* speed = getenv("PK_SPEED")) kernel_set_speed(atof(speed));
     // PK_SHOTS="600,900" saves those frames as PNG files in the folder PK_SHOT_DIR.
-    if (const char* shots = getenv("PK_SHOTS")) {
-        if (!render_open(nullptr, 0, 0, 1)) return 1;
-        static std::vector<u64> frames;
-        static std::string prefix = std::string(getenv("PK_SHOT_DIR") ? getenv("PK_SHOT_DIR") : "temp") + "/" + (argc > 6 ? argv[6] : "MAP1") + "_";
-        for (const char* p = shots; *p;) { char* e; frames.push_back(strtoull(p, &e, 10)); p = *e ? e + 1 : e; }
-        kernel_on_vblank([](u64 n) {
-            static const u64 trace = getenv("PK_TRACE") ? strtoull(getenv("PK_TRACE"), nullptr, 10) : 0;
-            if (trace && n == trace) scene_trace("temp/trace.txt");
-            if (trace && n == trace + 4) scene_trace(nullptr);
-            static u64 shown = 0;
-            if (n % 300 == 0) { printf("pace: %llu of 300 pictures\n", (unsigned long long)(scene_shown() - shown)); shown = scene_shown(); }
-            for (u64 f : frames) if (f == n) printf("picture %llu %s\n", (unsigned long long)n, scene_save((prefix + std::to_string(n) + ".png").c_str()) ? "saved" : "NOT saved");
-        });
+    // PK_DUMP_RAM="600" writes the whole game memory at those frames.
+    // PK_POKE="600:5b0ece=1,700:dee5f0=ff" changes 32-bit values (hexadecimal) at those frames.
+    static auto list = [](const char* name) {
+        std::vector<u64> v;
+        if (const char* p = getenv(name)) while (*p) { char* e; v.push_back(strtoull(p, &e, 10)); if (e == p) break; p = *e ? e + 1 : e; }
+        return v;
+    };
+    static std::vector<u64> shots = list("PK_SHOTS"), dumps = list("PK_DUMP_RAM"), traces = list("PK_TRACE");
+    static std::string prefix = std::string(getenv("PK_SHOT_DIR") ? getenv("PK_SHOT_DIR") : "temp") + "/" + (argc > 6 ? argv[6] : "MAP1") + "_";
+    struct Poke { u64 at; u32 addr, value; };
+    static std::vector<Poke> pokes;
+    if (const char* p = getenv("PK_POKE")) while (*p) {
+        Poke k{};
+        int used = 0;
+        unsigned long long at;
+        if (sscanf(p, "%llu:%x=%x%n", &at, &k.addr, &k.value, &used) != 3) { puts("cannot understand PK_POKE"); return 1; }
+        k.at = at;
+        pokes.push_back(k);
+        p += used;
+        if (*p == ',') p++;
     }
+    // PK_GO="1500:76.87:6.86:10.47" carries the hero to that place at that frame.
+    struct Go { u64 at; float x, y, z; bool done; };
+    static std::vector<Go> goes;
+    if (const char* p = getenv("PK_GO")) while (*p) {
+        Go g{};
+        unsigned long long at;
+        int used = 0;
+        if (sscanf(p, "%llu:%f:%f:%f%n", &at, &g.x, &g.y, &g.z, &used) != 4) { puts("cannot understand PK_GO"); return 1; }
+        g.at = at;
+        goes.push_back(g);
+        p += used;
+        if (*p == ',') p++;
+    }
+    if (!shots.empty() && !render_open(nullptr, 0, 0, 1)) return 1;
+    kernel_on_vblank([](u64 n) {
+        if (!traces.empty() && n == traces[0]) scene_trace("temp/trace.txt");
+        if (!traces.empty() && n == traces[0] + 4) scene_trace(nullptr);
+        static u64 shown = 0;
+        if (n % 300 == 0 && !shots.empty()) {
+            static auto last = std::chrono::steady_clock::now();
+            auto now = std::chrono::steady_clock::now();
+            static double v0, d0, i0;
+            double v, d, i = kernel_idle_ms(), all = std::chrono::duration<double, std::milli>(now - last).count();
+            gfx_load(v, d);
+            printf("pace: %llu of 300 pictures, %.1f ms each; at work: game %.1f, vertices %.1f, drawing %.1f\n",
+                   (unsigned long long)(scene_shown() - shown), all / 300, (all - i + i0) / 300, (v - v0) / 300, (d - d0) / 300);
+            v0 = v; d0 = d; i0 = i;
+            shown = scene_shown();
+            last = now;
+        }
+        for (auto& k : pokes) if (k.at == n) { wr<u32>(k.addr, k.value); printf("poke %x = %x at %llu\n", k.addr, k.value, (unsigned long long)n); }
+        for (auto& g : goes) if (n >= g.at && !g.done) place_hero_step(g.x, g.y, g.z, g.done);
+        tour_picture();
+        for (u64 f : dumps) if (f == n) {
+            FILE* o = fopen((prefix + std::to_string(n) + ".ram").c_str(), "wb");
+            if (o) { fwrite(g_ram, 1, RAM_SIZE, o); fclose(o); printf("memory %llu written\n", (unsigned long long)n); }
+        }
+        for (u64 f : shots) if (f == n) printf("picture %llu %s\n", (unsigned long long)n, scene_save((prefix + std::to_string(n) + ".png").c_str()) ? "saved" : "NOT saved");
+    });
     printf("translated entry points: %u, starting at 0x%x\n", g_dispatch_count, g_entry);
     fflush(stdout);
     kernel_boot([](Ctx& c) {

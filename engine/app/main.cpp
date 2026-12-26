@@ -1,4 +1,5 @@
 // The game itself: window, keyboard, controllers and sound output (SDL3).
+#include "frontend.h"
 #include "render.h"
 #include "runtime.h"
 #include "scene.h"
@@ -106,10 +107,18 @@ void quit() {
 void events(u64 pictures) {
     // One line every ten seconds: how many of the 599 possible pictures were really drawn.
     static u64 shown = 0;
-    if (pictures % 600 == 0) { printf("pace: %llu new pictures in the last 10 seconds of game time\n", (unsigned long long)(scene_shown() - shown)); shown = scene_shown(); fflush(stdout); }
+    if (pictures % 600 == 0) {
+        static double v0, d0, i0;
+        double v, d, i = kernel_idle_ms();
+        gfx_load(v, d);
+        printf("pace: %llu new pictures in the last 10 seconds of game time; per picture: waiting %.1f ms, vertices %.1f, drawing %.1f\n",
+               (unsigned long long)(scene_shown() - shown), (i - i0) / 600, (v - v0) / 600, (d - d0) / 600);
+        shown = scene_shown(); v0 = v; d0 = d; i0 = i;
+        fflush(stdout);
+    }
     for (SDL_Event e; SDL_PollEvent(&e);) switch (e.type) {
         case SDL_EVENT_QUIT: quit(); break;
-        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: render_resize((u32)e.window.data1, (u32)e.window.data2); break;
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: gfx_submit([w = (u32)e.window.data1, h = (u32)e.window.data2] { render_resize(w, h); }); break;
         case SDL_EVENT_KEY_DOWN:
             if (!e.key.repeat && (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))) {
                 g_set.fullscreen = !g_set.fullscreen;

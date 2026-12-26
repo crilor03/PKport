@@ -1,4 +1,5 @@
 // Plays the game's .PSS videos with the native decoder.
+#include "frontend.h"
 #include "mpeg2.h"
 #include "render.h"
 #include "runtime.h"
@@ -69,13 +70,14 @@ void hle_play_video(Ctx& c) {
     u32 shown = 0, late = 0;
     bool released = false, skipped = false;
     scene_hold(true);
+    gfx_finish();
     while (!skipped) {
         const Mpeg2::Picture* p = v.next();
         if (!p) { if (!demux.more(v)) break; continue; }
         double due = start + shown++ / 30.0;
         while (kernel_seconds() < due) {
             kernel_poll();
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            kernel_pause();
             PadState s;
             pad_read(s);
             bool press = s.buttons & (PadStart | PadCross | PadCircle | PadSquare | PadTriangle);
@@ -85,6 +87,7 @@ void hle_play_video(Ctx& c) {
         if (kernel_seconds() > due + 0.1) { late++; if (shown % 8) continue; }
         rgba.resize(v.shown_width * v.shown_height);
         Mpeg2::to_rgba(*p, v.width, v.shown_width, v.shown_height, rgba.data());
+        gfx_finish();
         render_present_image(v.shown_width, v.shown_height, rgba.data());
     }
     sound_video(nullptr, 0);

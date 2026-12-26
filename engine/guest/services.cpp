@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+static void (*g_on_text)(const std::string&);
+void services_on_text(void (*fn)(const std::string&)) { g_on_text = fn; }
 namespace {
 FILE* g_disc;
 u64 g_last_read;
@@ -206,6 +208,7 @@ void hle_file_read(Ctx& c) {
     f.at += n;
     ret(c, n);
 }
+void hle_file_write(Ctx& c) { ret(c, arg(c, 0) < 3 ? (s64)arg(c, 2) : -1); } // the disc is read-only
 void hle_printf(Ctx& c) {
     std::string f = guest_str(arg(c, 0)), o;
     int a = 1;
@@ -223,6 +226,7 @@ void hle_printf(Ctx& c) {
         o += b;
         a++;
     }
+    if (g_on_text) g_on_text(o);
     printf("game: %s%s", o.c_str(), o.empty() || o.back() != '\n' ? "\n" : "");
     ret(c, (s64)o.size());
 }

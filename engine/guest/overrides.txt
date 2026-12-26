@@ -15,4 +15,5 @@
 110fe8     hle_file_close      # sceClose
 111168     hle_file_seek       # sceLseek
 1113a0     hle_file_read       # sceRead
+111610     hle_file_write      # sceWrite
 281e90     hle_play_video      # plays a .PSS video
