@@ -18,6 +18,7 @@ Status: 2026-12-26. Everything marked *verified* was measured on the user's disc
 
 - MIPS R5900 ELF, stripped. Loads at `0x100000`, entry `0x100008`, 2.37 MB image, BSS to `0x7EAB80`.
 - 542,229 reachable instructions, no invalid decodes reached, 172 instruction kinds.
+- A further block of code lies after the data, around `0x35DB80`. It is not surveyed or translated yet.
 - About 78 KB of the text range is not reached by the survey. Some is padding or unused library code; the rest is unknown.
 - One VU0 microprogram call site. VU1 microprograms exist for rendering and are not analysed yet.
 
@@ -64,8 +65,8 @@ Levels: `WLD1LV1-4`, `WLD2LV1-3`, `WLD3LV1-3`, `WLD4LV1`, `BOSS6`, `ZONMAP`, `MA
 
 `tools/scripts/recompile.py` translates all reachable code to C++ with no untranslated instruction. It compiles to
 x64 in about 25 seconds. `boot_probe` then runs the original start-up code with no CPU interpreter or emulator:
-thread and semaphore creation, PS2GL initialisation, module loading, and CPA engine initialisation. It stops at the
-first memory card request. **Nothing is drawn, no level is loaded, and the game is not playable.**
+thread and semaphore creation, PS2GL initialisation, module loading, CPA engine initialisation, and save system
+set-up including reading the three save icons from disc (`Init SVG ok`). It stops during sound initialisation. **Nothing is drawn, no level is loaded, and the game is not playable.**
 
 ## Main obstacles
 

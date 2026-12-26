@@ -52,11 +52,7 @@ bool find_file(std::string path, Entry& out) {
     return true;
 }
 
-std::string guest_str(u32 a, size_t limit = 512) {
-    std::string s;
-    for (char ch; s.size() < limit && (ch = rd<char>(a++));) s += ch;
-    return s;
-}
+constexpr auto guest_str = [](u32 a, size_t limit = 512) { return rt_guest_string(a, limit); };
 void ret(Ctx& c, s64 v) { c.r[2].sd[0] = v; }
 u32 arg(Ctx& c, int i) { return c.r[4 + i].uw[0]; }
 
@@ -93,9 +89,12 @@ bool serve_disc(u32 sid, u32 fno, u32 send, u32 recv, u32 rsize) {
         printf("disc: read lba %u, %u sectors -> 0x%x\n", lba, n, buf);
         return true;
     }
+    if (sid == 0x80000595 && fno == 0xe) { wr<u32>(recv, 2); return true; } // drive ready
     if (sid == 0x80000593) {
         // Tray and disc-type queries. Only the ones observed so far are answered.
         if (fno == 3) { wr<u32>(recv, 0x12); return true; }     // PlayStation 2 CD
+        if (fno == 4) { wr<u32>(recv, 0); return true; }        // last error: failed reads stop the program instead
+        if (fno == 0xc) { wr<u32>(recv, 0xa); return true; }    // drive status: idle, disc spinning
         if (fno == 0x22) { wr<u32>(recv, 1); return true; }     // media mode accepted
     }
     return false;
@@ -138,7 +137,10 @@ void hle_rpc_bind(Ctx& c) {
 void hle_rpc_call(Ctx& c) {
     u32 sid = rd<u32>(arg(c, 0) + 36), fno = arg(c, 1), send = arg(c, 3), ssize = arg(c, 4);
     u32 recv = arg(c, 5), rsize = arg(c, 6), fn = arg(c, 7), param = rd<u32>(c.r[29].uw[0]);
-    if (!serve_disc(sid, fno, send, recv, rsize)) {
+    bool done = sid == 0x80000400   ? memcard_serve(fno, send, recv, rsize)
+                : sid == 0x80000100 ? pad_serve(send, recv, rsize)
+                                    : serve_disc(sid, fno, send, recv, rsize);
+    if (!done) {
         printf("rpc: service 0x%x function 0x%x send %u bytes, expects %u\n", sid, fno, ssize, rsize);
         rt_stop("device service not implemented", sid, fno);
     }

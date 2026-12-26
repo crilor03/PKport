@@ -94,22 +94,21 @@ void rt_vu0_store(u32 q, const V128& v, int dest) {
 
 void rt_count_syscall(s32 n) { g_sys[(u32)n]++; }
 
-int main(int argc, char** argv) {
-    if (argc < 3) { puts("usage: boot_probe <game executable> <disc image> [seconds]"); return 1; }
-    if (argc > 3) g_seconds = atoi(argv[3]);
-    if (!services_open_disc(argv[2])) { puts("cannot open disc image"); return 1; }
-    FILE* f = fopen(argv[1], "rb");
-    if (!f) { puts("cannot open game executable"); return 1; }
+std::string rt_guest_string(u32 a, size_t limit) {
+    std::string s;
+    for (char ch; s.size() < limit && (ch = rd<char>(a++));) s += ch;
+    return s;
+}
+
+bool rt_load_game(const char* executable, int seconds) {
+    FILE* f = fopen(executable, "rb");
+    if (!f) { puts("cannot open game executable"); return false; }
     fseek(f, g_image_offset, SEEK_SET);
     size_t got = fread(g_ram + g_image_base, 1, g_image_size, f);
     fclose(f);
-    if (got != g_image_size) { puts("game executable is truncated"); return 1; }
+    if (got != g_image_size) { puts("game executable is truncated"); return false; }
     _mm_setcsr(_mm_getcsr() | 0x8040 | 0x6000); // flush denormals, round toward zero
+    g_seconds = seconds;
     g_start = std::chrono::steady_clock::now();
-    printf("translated entry points: %u, starting at 0x%x\n", g_dispatch_count, g_entry);
-    fflush(stdout);
-    kernel_boot([](Ctx& c) {
-        rt_dispatch(c, g_entry);
-        rt_stop("entry point returned", c.r[2].uw[0], 0);
-    });
+    return true;
 }

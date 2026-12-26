@@ -17,10 +17,21 @@ target_include_directories(pk_game PUBLIC engine/guest "${PK_GENERATED}")
 target_compile_options(pk_game PRIVATE -O1 -g0 -fno-strict-aliasing -fwrapv -ffp-contract=off
   -frounding-math -msse4.1 -Wno-unused-label -Wno-parentheses-equality -Wno-tautological-compare)
 
-add_executable(boot_probe engine/guest/runtime.cpp engine/guest/kernel.cpp engine/guest/services.cpp)
-target_link_libraries(boot_probe PRIVATE pk_game)
-target_compile_options(boot_probe PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)
-target_link_options(boot_probe PRIVATE -static -Wl,--stack,67108864)
+add_library(pk_runtime OBJECT engine/guest/runtime.cpp engine/guest/kernel.cpp engine/guest/services.cpp
+  engine/guest/memcard.cpp engine/guest/pad.cpp)
+target_link_libraries(pk_runtime PUBLIC pk_game)
+target_compile_options(pk_runtime PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)
+
+foreach(program boot_probe service_test)
+  if(program STREQUAL "boot_probe")
+    add_executable(boot_probe engine/guest/boot_probe.cpp)
+  else()
+    add_executable(service_test tests/service_test.cpp)
+  endif()
+  target_link_libraries(${program} PRIVATE pk_runtime)
+  target_compile_options(${program} PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)
+  target_link_options(${program} PRIVATE -static -Wl,--stack,67108864)
+endforeach()
 
 add_executable(guest_math_test tests/guest_math_test.cpp)
 target_include_directories(guest_math_test PRIVATE engine/guest)

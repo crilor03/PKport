@@ -26,16 +26,22 @@ Translate and build (create `assets\extracted\analysis` first if it is missing):
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\scripts\build.ps1 -Translate
 ```
 
-Run the boot probe (last argument is the time limit in seconds):
+Run the boot probe (memory card folder, then the time limit in seconds):
 
 ```powershell
-build\dev\boot_probe.exe assets\extracted\files\SLUS_204.78 assets\extracted\disc\game.bin 10
+build\dev\boot_probe.exe assets\extracted\files\SLUS_204.78 assets\extracted\disc\game.bin saves\memcard1 10
 ```
 
 Run the tests:
 
 ```powershell
 build\dev\guest_math_test.exe
+```
+
+The second argument must be a new or empty folder:
+
+```powershell
+build\dev\service_test.exe assets\extracted\files\SLUS_204.78 temp\card_test
 ```
 
 `build\generated` is derived from the game. Never distribute or commit it, or binaries built from it.

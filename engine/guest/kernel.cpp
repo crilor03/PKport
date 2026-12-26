@@ -59,6 +59,7 @@ void service_time() {
     g_next_vblank += kField;
     if (g_next_vblank < now) g_next_vblank = now + kField;
     g_vblanks++;
+    pad_vblank();
     if (g_vsync_flag) wr<u32>(g_vsync_flag, 1);
     if (g_vsync_csr) wr<u64>(g_vsync_csr, (g_vblanks & 1) << 13);
     g_vsync_flag = g_vsync_csr = 0;
@@ -264,6 +265,15 @@ void rt_syscall(Ctx& c) {
     case 112: ret(0); break;
     case 113: ret(0); break;
     case 115: g_vsync_flag = a0; g_vsync_csr = a1; ret(0); break;
+    case 118: ret(-1); break;                   // transfers finish at once
+    case 119:                                   // message to a device module
+        for (u32 i = 0; i < a1; i++) {
+            u32 d = a0 + i * 16;
+            if (!pad_dma(rd<u32>(d + 4), rd<u32>(d), rd<u32>(d + 8)))
+                rt_stop("message to an unknown device module", rd<u32>(d + 4), rd<u32>(d + 8));
+        }
+        ret(1);
+        break;
     case 121: g_sif_reg[a0 & 31] = a1; ret(0); break;
     case 127: ret(RAM_SIZE); break;
     default:
