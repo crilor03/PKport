@@ -17,7 +17,10 @@ Addresses are for SLUS-20478 v1.00. Names are inferred from strings and call str
 | `0x115B48`, `0x115CB8`, `0x115C00` | scePadSetMainMode, scePadSetActAlign, scePadSetActDirect |
 | `0x2880F0` | Save system set-up, prints `Init SVG ok` |
 | `0x286460`-`0x288C30` | Game's save operations |
-| `0x30FABC` | Current stopping point: a loop over function pointers, apparently the sound engine's C++ constructors, calls `0x35DB80`. That is real code stored after the data, which the survey does not cover yet |
+| `0x30FA90` | Runs the sound engine's constructors from the table at `0x35E880` |
+| `0x281D40`, `0x281E90` | Select a video, play it |
+| `0x110D60`, `0x110FE8`, `0x111168`, `0x1113A0` | sceOpen, sceClose, sceLseek, sceRead |
+| `0x110010`, `0x110428` | sceSifRegisterRpc, sceSifRpcLoop |
 | `0x13DD00` | PS2init: module loading |
 | `0x17CAD0`, `0x1E4B50` | Level and `FIX.PTR` loading |
 | `0x1AFC60` | Pad initialisation and intro videos |
@@ -40,10 +43,41 @@ Layouts are in `memcard.cpp` and `pad.cpp`. Pad reports are two alternating 128-
 length at `0x60`, state at `0x70`, pending request at `0x71`. Rumble goes by DMA to an address the module returns.
 The game opens the pad only after sound initialisation (`0x1AFC60`).
 
+## Sound modules
+
+`BOXD.IRX`, `FLOWD.IRX` and `FILEMGRD.IRX` are debug builds that still contain function names. Implemented in `sound.cpp`.
+
+| Service | Direction | Use |
+|---|---|---|
+| `0x205` | game to module | Files: init 1, open 2, close 3, read 4 (handle, position, destination, size), size 6 |
+| `0x207` | game to module | Module memory: init 1, allocate 2, free 3, copy 4 |
+| `0x203` | game to module | Sound commands, below |
+| `0x204` | module to game | `0x60` command finished, `0x61` give me data, `0x62` voice ended |
+
+| Commands | Object |
+|---|---|
+| `0x01`-`0x09` | Set-up, memory, volume, reverb, mono |
+| `0x14`, `0x15` | Data source: create, destroy |
+| `0x20`-`0x26` | Sample: init, create, destroy, connect source, preload, loop |
+| `0x30`-`0x37` | Voice: play, stop, pause, resume, parameters, volume, pitch |
+| `0x40`-`0x48` | Compressed stream: init, create, destroy, connect, play, stop, pause, resume, volume |
+| `0x50`-`0x58` | Raw 48 kHz stream (video sound), same order |
+
+Compressed data is PS2 ADPCM: 16 bytes hold 28 samples; bit 0 of byte 1 ends the sound, bit 1 repeats it.
+The sound engine's clock is timer 0: 147.456 MHz / 60000, about 2.5 ticks per millisecond.
+
+## Behaviour seen while running
+
+- `TRIBE.NDX` is opened without a drive name and fails. The game carries on. This is believed to match the console.
+- `rom0:ROMVER` is refused; the game then uses the console language setting, reported as English.
+- `MAP1` is the main menu. It looks for saves in `BASLUS-20478pksave`.
+- The game sets its internal window title to "Rayman M", left over from the engine's previous project.
+
 ## Recompiler lessons
 
 - Addresses can be completed in a branch delay slot; pointer tracking must include it.
 - A delay slot can itself be a branch target, so it needs its own label.
+- Addresses can be computed in ways no simple tracker follows; sweeping uncovered gaps finds those functions.
 - Tail jumps (`j`) into the middle of a range mark a new function.
 - `0x20000000` and `0x30000000` are uncached RAM views and need a different mask from `0x80000000`.
 

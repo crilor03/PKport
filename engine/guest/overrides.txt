@@ -9,3 +9,10 @@
 1147f0     hle_load_module     # sceSifLoadModule
 10ed60     hle_printf          # scePrintf
 125a68     hle_printf          # printf
+110010     hle_rpc_register    # sceSifRegisterRpc
+110428     hle_rpc_loop        # sceSifRpcLoop
+110d60     hle_file_open       # sceOpen
+110fe8     hle_file_close      # sceClose
+111168     hle_file_seek       # sceLseek
+1113a0     hle_file_read       # sceRead
+281e90     hle_skip_video      # plays a .PSS video; skipped until a native decoder exists

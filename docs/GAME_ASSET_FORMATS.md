@@ -10,7 +10,8 @@ suggests a second pointer list there, not verified.
 
 ## `.LVL` level image (partly understood)
 
-A memory image fixed up with the `.PTR` table. The header holds a build date string, for example
+A memory image fixed up with the `.PTR` table. Bytes 4-7 of a level hold the checksum of the
+`FIX` data it was built for (verified against the running game). The header holds a build date string, for example
 `Wed Jul 17 09:36:46 2002`. `FIX.LVL` also lists map names. Remaining structures: see Raymap's Rayman 3 loader.
 
 ## `.TBF` textures (not decoded)

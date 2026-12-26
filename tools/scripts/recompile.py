@@ -102,6 +102,8 @@ def vu(w):
         if fn < 0x08: return op3(lambda i: f"{S(i)}-{T(bc)}")
         if fn < 0x0C: return op3(lambda i: f"{A(i)}+vfix({S(i)}*{T(bc)})")
         if fn < 0x10: return op3(lambda i: f"{A(i)}-vfix({S(i)}*{T(bc)})")
+        if 0x10 <= fn < 0x14: return op3(lambda i: f"fmax_({S(i)},{T(bc)})")
+        if 0x14 <= fn < 0x18: return op3(lambda i: f"fmin_({S(i)},{T(bc)})")
         if 0x18 <= fn < 0x1C: return op3(lambda i: f"{S(i)}*{T(bc)}")
         if fn == 0x1C: return op3(lambda i: f"{S(i)}*c.vq")
         if fn == 0x20: return op3(lambda i: f"{S(i)}+c.vq")
@@ -125,6 +127,12 @@ def vu(w):
     if x < 0x08: return acc(lambda i: f"{S(i)}-{T(bc)}")
     if x < 0x0C: return acc(lambda i: f"c.vacc.f[{i}]+vfix({S(i)}*{T(bc)})")
     if x < 0x10: return acc(lambda i: f"c.vacc.f[{i}]-vfix({S(i)}*{T(bc)})")
+    if 0x10 <= x < 0x18:                       # fixed point with 0, 4, 12 or 15 fraction bits
+        if ft == 0: return ";"
+        k = float(1 << (0, 4, 12, 15)[bc])
+        e = (lambda i: f"t.f[{i}]=(float)(s32)c.vf[{fs}].u[{i}]/{k}f;") if x < 0x14 else \
+            (lambda i: f"t.u[{i}]=cvtw({S(i)}*{k}f);")
+        return f"{{V128 t=c.vf[{ft}];" + "".join(e(i) for i in lanes) + f"c.vf[{ft}]=t;}}"
     if 0x18 <= x < 0x1C: return acc(lambda i: f"{S(i)}*{T(bc)}")
     if x == 0x2E: return acc(lambda i: f"{S((i + 1) % 3)}*{T((i + 2) % 3)}", [0, 1, 2])
     if x in (0x2F, 0x3B): return ";"
@@ -412,9 +420,17 @@ def emit(f):
 
 out = Path(OUT)
 out.mkdir(parents=True, exist_ok=True)
+
+
+def save(name, text):         # unchanged files keep their date, so they are not recompiled
+    p = out / name
+    if not p.exists() or p.read_text() != text:
+        p.write_text(text)
+
+
 bodies = [(f, emit(f)) for f in order]
 total = sum(len(b) for _, b in bodies)
-(out / "functions.h").write_text(
+save("functions.h",
     '#pragma once\n#include "guest.h"\n' + "\n".join(f"void f_{f:x}(Ctx&,u32);" for f in order) + "\n"
     + "".join(f"void {n}(Ctx&);\n" for n in sorted(set(overrides.values()))))
 files, cur, size = [], [], 0
@@ -426,15 +442,15 @@ for f, b in bodies:
         cur, size = [], 0
 if cur:
     files.append(cur)
-for old in out.glob("code_*.cpp"):
+for old in sorted(out.glob("code_*.cpp"))[len(files):]:
     old.unlink()
 for i, bs in enumerate(files):
-    (out / f"code_{i:03}.cpp").write_text('#include "functions.h"\n' + "\n".join(bs) + "\n")
+    save(f"code_{i:03}.cpp", '#include "functions.h"\n' + "\n".join(bs) + "\n")
 tab = ['#include "functions.h"', "const DispatchEntry g_dispatch[]={"]
 tab += [f"{{{a:#x}u,f_{f:x}}}," for a, f in sorted(entries.items())]
 tab += ["};", f"const u32 g_dispatch_count={len(entries)};",
         f"const u32 g_entry={ENTRY:#x}u,g_image_base={BASE:#x}u,g_image_offset={OFF:#x}u,"
         f"g_image_size={SIZE:#x}u,g_image_end={BASE + MEMSZ:#x}u,g_text_lo={lo:#x}u,g_text_hi={hi:#x}u;"]
-(out / "dispatch.cpp").write_text("\n".join(tab) + "\n")
+save("dispatch.cpp", "\n".join(tab) + "\n")
 print(f"functions {len(order)}  dispatch entries {len(entries)}  files {len(files)}  source {total / 1e6:.1f} MB")
 print("untranslated instruction words:", sum(unhandled.values()), dict(unhandled))

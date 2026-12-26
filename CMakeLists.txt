@@ -18,7 +18,7 @@ target_compile_options(pk_game PRIVATE -O1 -g0 -fno-strict-aliasing -fwrapv -ffp
   -frounding-math -msse4.1 -Wno-unused-label -Wno-parentheses-equality -Wno-tautological-compare)
 
 add_library(pk_runtime OBJECT engine/guest/runtime.cpp engine/guest/kernel.cpp engine/guest/services.cpp
-  engine/guest/memcard.cpp engine/guest/pad.cpp)
+  engine/guest/memcard.cpp engine/guest/pad.cpp engine/guest/sound.cpp)
 target_link_libraries(pk_runtime PUBLIC pk_game)
 target_compile_options(pk_runtime PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)
 

@@ -162,6 +162,13 @@ def drain():
 drain()
 direct = len(code)
 text_hi = max(code)
+# C++ constructors of the sound engine: a pointer table whose code sits after the data
+# (SLUS-20478 v1.00). Kept out of text_hi so that data is not mistaken for code.
+CTORS = range(0x35E880, 0x35E8E0, 4)
+for a in CTORS:
+    funcs.add(W[(a - BASE) // 4])
+    work.append(W[(a - BASE) // 4])
+drain()
 # Pointers held in data or built in registers, limited to the text range seen so far.
 for _ in range(6):
     before = len(code)
@@ -173,9 +180,32 @@ for _ in range(6):
         if inside(t) and t <= text_hi and t not in code:
             work.append(t)
     drain()
-    text_hi = max(text_hi, max(code))
+    text_hi = max(c for c in code if c < CTORS[0] - 0x1000)
     if len(code) == before:
         break
+
+# Whatever is still uncovered inside the text range is code too: functions that are
+# only reached through addresses computed in ways the tracker cannot follow, or unused
+# library routines. Take the first real instruction of each gap as a function start.
+swept = 0
+for _ in range(400):
+    start = None
+    known = sorted(c for c in code if c <= text_hi)
+    fresh = []
+    for a, b in zip(known, known[1:]):
+        p = a + 4
+        while p < b and W[(p - BASE) // 4] == 0:
+            p += 4
+        if p < b and p not in bad:
+            fresh.append(p)
+    if not fresh:
+        break
+    for p in fresh:
+        funcs.add(p)
+        work.append(p)
+        swept += 1
+    drain()
+print("functions found by sweeping gaps:", swept)
 
 hist = collections.Counter(name(W[(p - BASE) // 4]) for p in code)
 runs, prev = [], None
@@ -196,4 +226,4 @@ print([(hex(a), n) for n, a in sorted(gaps, reverse=True)[:12]], "total", sum(g[
 print("distinct instruction kinds:", len(hist))
 print(" ".join(f"{k}:{v}" for k, v in sorted(hist.items(), key=lambda x: -x[1])))
 print("hardware register addresses built:", dict(hw))
-json.dump({"functions": sorted(funcs), "code_runs": runs, "hist": hist}, open(sys.argv[2], "w"))
+json.dump({"functions": sorted(funcs), "code_runs": runs, "text_hi": text_hi, "hist": hist}, open(sys.argv[2], "w"))

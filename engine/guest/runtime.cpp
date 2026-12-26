@@ -19,6 +19,7 @@ static const u32 kBudget = 1 << 16;
 static u32 g_ring[16], g_ring_pos;
 static u64 g_calls, g_polls;
 static int g_seconds = 10;
+static u32 g_poll_pc, g_poll_ra, g_timer0[4];
 static u32 g_status = 0x10000;
 static std::map<u32, u64> g_io_reads, g_io_writes, g_sys;
 static std::chrono::steady_clock::time_point g_start;
@@ -37,6 +38,7 @@ void rt_stop(const char* why, u32 a, u32 b) {
     printf("\ndevice writes:");
     for (auto& [n, k] : g_io_writes) printf(" %x x%llu", n, (unsigned long long)k);
     printf("\n");
+    sound_report();
     fflush(stdout);
     _Exit(3);
 }
@@ -50,11 +52,14 @@ u8* rt_slow_ptr(u32 a, u32 size) {
 u64 rt_io_read(u32 a, u32) {
     if (a < 0x10000000 || a >= 0x20000000) rt_stop("read outside mapped memory", a, 0);
     g_io_reads[a]++;
+    if (a >= 0x10000000 && a < 0x10000040) return g_timer0[(a >> 4) & 3];
     return 0;
 }
 void rt_io_write(u32 a, u64 v, u32) {
     if (a < 0x10000000 || a >= 0x20000000) rt_stop("write outside mapped memory", a, (u32)v);
     g_io_writes[a]++;
+    // Interrupt flags in the timer mode are cleared by writing one, so they never stay set here.
+    if (a >= 0x10000000 && a < 0x10000040) g_timer0[(a >> 4) & 3] = (u32)v & 0xf3ffu;
 }
 
 void rt_dispatch(Ctx& c, u32 t) {
@@ -72,9 +77,14 @@ void rt_poll(Ctx& c, u32 pc) {
     c.budget = kBudget;
     g_polls++;
     kernel_poll();
-    if (std::chrono::steady_clock::now() - g_start > std::chrono::seconds(g_seconds))
-        rt_stop("time limit reached inside a loop", pc, c.r[31].uw[0]);
+    g_poll_pc = pc; g_poll_ra = c.r[31].uw[0];
 }
+
+void rt_check_time() {
+    if (std::chrono::steady_clock::now() - g_start > std::chrono::seconds(g_seconds))
+        rt_stop("time limit reached; last loop seen", g_poll_pc, g_poll_ra);
+}
+u32 rt_timer0_period() { return (g_timer0[1] & 0x180) == 0x180 ? g_timer0[2] : 0; }
 
 u32 rt_mfc0(Ctx&, int r) {
     if (r == 12) return g_status;

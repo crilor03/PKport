@@ -2,10 +2,14 @@
 #pragma once
 #include "guest.h"
 
+#include <functional>
+#include <initializer_list>
 #include <string>
 
 [[noreturn]] void rt_stop(const char* why, u32 a, u32 b);
 void rt_count_syscall(s32 n);
+u32 rt_timer0_period();                          // compare value, or 0 while the timer is off
+void rt_check_time();
 bool rt_load_game(const char* executable, int seconds); // maps the game image and starts the clock
 std::string rt_guest_string(u32 a, size_t limit = 512);
 
@@ -14,7 +18,20 @@ void kernel_poll();
 u64 kernel_vblanks();
 u32 kernel_current_thread();
 
+void kernel_wake(u32 thread);
+void kernel_sleep();
+
 bool services_open_disc(const char* path);
+bool services_find_file(const std::string& path, u32& lba, u32& size);
+bool services_read_bytes(u32 lba, u32 offset, u8* out, u32 size);
+// Queues a call to a service the game registered. It runs on the game's own
+// service thread; done receives the address of the answer.
+void rpc_to_game(u32 service, u32 fno, std::initializer_list<u32> args, std::function<void(u32)> done);
+
+bool sound_serve(u32 sid, u32 fno, u32 msg, u32 recv, u32 rsize);
+bool sound_dma(u32 dest, u32 src, u32 size);
+void sound_advance(double seconds);
+void sound_report();
 
 bool memcard_open_folder(const char* path);
 bool memcard_serve(u32 fno, u32 msg, u32 recv, u32 rsize);

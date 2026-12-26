@@ -38,6 +38,14 @@ Run the tests:
 build\dev\guest_math_test.exe
 ```
 
+The optional last argument of `boot_probe` presses buttons at given frames, for example `start@60,cross@600`.
+
+Start-up test, about 20 seconds:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\boot_test.ps1
+```
+
 The second argument must be a new or empty folder:
 
 ```powershell

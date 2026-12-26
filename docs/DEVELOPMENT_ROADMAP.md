@@ -6,8 +6,8 @@
 | 2 | Technical analysis | Report written, approach demonstrated | Done |
 | 3 | Boot natively to engine start | CPA initialisation text appears | Done |
 | 4 | Memory card and pad services | Start-up passes memory card setup; both original libraries pass `service_test` | Done |
-| 5 | Sound protocol, silent at first | Start-up passes sound setup, opens the pad and reaches level loading | **Next** |
-| 6 | Levels load natively | `FIX.LVL` and a map load through original code | |
+| 5 | Sound protocol, silent at first | Start-up passes sound setup, opens the pad and reaches level loading | Done, silent |
+| 6 | Levels load natively | `FIX`, the menu map and a playable level load through original code | **Next**: `FIX` and `MAP1` (menu) load; a playable level is still to do |
 | 7 | Native renderer: 2D | A real menu screen is visible | |
 | 8 | Native renderer: 3D | A level is drawn correctly | |
 | 9 | Input, audio playback, video | First level playable with sound | |

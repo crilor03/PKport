@@ -30,7 +30,7 @@ u64 g_order, g_vblanks;
 bool g_in_irq;
 void* g_main_fiber;
 using Clock = std::chrono::steady_clock;
-Clock::time_point g_next_vblank;
+Clock::time_point g_next_vblank, g_next_tick, g_last_service;
 constexpr auto kField = std::chrono::nanoseconds(16683350);     // 59.94 Hz
 
 void run_irq(u32 cause) {
@@ -55,7 +55,16 @@ void run_irq(u32 cause) {
 void service_time() {
     if (g_in_irq) return;
     auto now = Clock::now();
+    sound_advance(std::chrono::duration<double>(now - g_last_service).count());
+    g_last_service = now;
+    // Timer 0 drives the sound engine: 147.456 MHz divided by its compare value.
+    if (u32 compare = rt_timer0_period()) {
+        auto period = std::chrono::nanoseconds(u64(compare) * 1000000000 / 147456000);
+        if (now - g_next_tick > std::chrono::milliseconds(100)) g_next_tick = now;
+        for (; g_next_tick <= now; g_next_tick += period) run_irq(9);
+    }
     if (now < g_next_vblank) return;
+    rt_check_time();
     g_next_vblank += kField;
     if (g_next_vblank < now) g_next_vblank = now + kField;
     g_vblanks++;
@@ -125,6 +134,13 @@ bool signal(u32 id) {
 
 u64 kernel_vblanks() { return g_vblanks; }
 u32 kernel_current_thread() { return g_cur; }
+void kernel_wake(u32 id) { if (g_threads[id].state == SleepWait) make_ready(g_threads[id]); else g_threads[id].wakeups++; }
+void kernel_sleep() {
+    Thread& t = g_threads[g_cur];
+    if (t.wakeups > 0) { t.wakeups--; return; }
+    t.state = SleepWait;
+    reschedule();
+}
 
 void kernel_boot(void (*body)(Ctx&)) {
     g_main_fiber = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
@@ -133,7 +149,8 @@ void kernel_boot(void (*body)(Ctx&)) {
     t.fiber = g_main_fiber;
     t.ctx.vf[0].f[3] = 1.0f;
     t.ctx.budget = 1 << 16;
-    g_next_vblank = Clock::now() + kField;
+    g_last_service = Clock::now();
+    g_next_vblank = g_last_service + kField;
     body(t.ctx);
 }
 
@@ -261,6 +278,9 @@ void rt_syscall(Ctx& c) {
         ret(a0);
         break;
     }
+    case 74: case 110: ret(0); break;           // the console settings are not changed
+    case 75: wr<u32>(a0, 1u << 16 | 1u << 13); ret(0); break; // console settings: English, 4:3, no time offset
+    case 111: for (u32 i = 0; i < a1 && i < 64; i++) wr<u8>(a0 + i, 0); ret(0); break; // date and time format
     case 100: case 104: case 106: ret(0); break; // cache maintenance has no native equivalent
     case 112: ret(0); break;
     case 113: ret(0); break;
@@ -269,12 +289,13 @@ void rt_syscall(Ctx& c) {
     case 119:                                   // message to a device module
         for (u32 i = 0; i < a1; i++) {
             u32 d = a0 + i * 16;
-            if (!pad_dma(rd<u32>(d + 4), rd<u32>(d), rd<u32>(d + 8)))
+            if (!pad_dma(rd<u32>(d + 4), rd<u32>(d), rd<u32>(d + 8)) && !sound_dma(rd<u32>(d + 4), rd<u32>(d), rd<u32>(d + 8)))
                 rt_stop("message to an unknown device module", rd<u32>(d + 4), rd<u32>(d + 8));
         }
         ret(1);
         break;
     case 121: g_sif_reg[a0 & 31] = a1; ret(0); break;
+    case 124: ret(-1); break;                   // debugger link: not present on retail consoles
     case 127: ret(RAM_SIZE); break;
     default:
         (void)t0;

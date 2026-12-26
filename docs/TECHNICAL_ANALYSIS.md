@@ -17,10 +17,9 @@ Status: 2026-12-26. Everything marked *verified* was measured on the user's disc
 ## Executable (verified)
 
 - MIPS R5900 ELF, stripped. Loads at `0x100000`, entry `0x100008`, 2.37 MB image, BSS to `0x7EAB80`.
-- 542,229 reachable instructions, no invalid decodes reached, 172 instruction kinds.
-- A further block of code lies after the data, around `0x35DB80`. It is not surveyed or translated yet.
-- About 78 KB of the text range is not reached by the survey. Some is padding or unused library code; the rest is unknown.
-- One VU0 microprogram call site. VU1 microprograms exist for rendering and are not analysed yet.
+- 551,794 instructions translated, no invalid decodes reached, 182 instruction kinds.
+- The sound engine's C++ constructors lie after the data, around `0x35DB80`.
+- 540 functions were found only by sweeping uncovered gaps. Some are probably never used.
 
 ## Engine identification
 
@@ -57,7 +56,7 @@ Levels: `WLD1LV1-4`, `WLD2LV1-3`, `WLD3LV1-3`, `WLD4LV1`, `BOSS6`, `ZONMAP`, `MA
 |---|---|
 | Static recompilation with native libraries | **Chosen.** Keeps original gameplay, physics and AI exactly. Demonstrated by the boot probe. |
 | Clean reimplementation of CPA | Possible, since Raymap documents much of the data. Very large, and fidelity would have to be recreated by hand. |
-| Matching decompilation | Highest quality, but 8,108 functions without symbols. Can be done gradually on top of the chosen approach. |
+| Matching decompilation | Highest quality, but 8,670 functions without symbols. Can be done gradually on top of the chosen approach. |
 | Existing recompiler `ps2n` | Rejected: embeds PCSX2, which the project forbids. |
 | Existing recompiler `ps2-native-recomp` | Rejected: models console hardware and interprets some processors. |
 
@@ -66,13 +65,15 @@ Levels: `WLD1LV1-4`, `WLD2LV1-3`, `WLD3LV1-3`, `WLD4LV1`, `BOSS6`, `ZONMAP`, `MA
 `tools/scripts/recompile.py` translates all reachable code to C++ with no untranslated instruction. It compiles to
 x64 in about 25 seconds. `boot_probe` then runs the original start-up code with no CPU interpreter or emulator:
 thread and semaphore creation, PS2GL initialisation, module loading, CPA engine initialisation, and save system
-set-up including reading the three save icons from disc (`Init SVG ok`). It stops during sound initialisation. **Nothing is drawn, no level is loaded, and the game is not playable.**
+set-up including reading the three save icons from disc (`Init SVG ok`). It then initialises the
+sound engine and pad, shows the title loop, loads `FIX` and the menu map `MAP1` (70 textures, 90 sound samples) and
+keeps running. The checksum the game computes for `FIX` equals the one stored in the level files. **Nothing is drawn or heard, and the game is not playable.**
 
 ## Main obstacles
 
 1. **Graphics.** Device registers are currently ignored. PS2GL must be replaced at its API, including the vertex
    processing done by VU1 microprograms. This is the largest risk.
-2. **Sound.** The custom modules' protocol is undocumented and must be worked out from their code.
+2. **Sound.** The protocol is implemented silently. Mixing, reverb and output remain.
 3. **Floating point.** Console rounding and range are approximated. Small differences could affect physics.
 4. **High frame rates.** Logic is tied to the 59.94 Hz field rate; faster output needs interpolation.
 5. **Video.** Needs a native MPEG-2 decoder with a suitable licence.

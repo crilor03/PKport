@@ -1,7 +1,9 @@
 // Native replacements for the device services the game reaches through RPC.
 #include "runtime.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <deque>
 #include <map>
 #include <string>
 #include <vector>
@@ -101,6 +103,58 @@ bool serve_disc(u32 sid, u32 fno, u32 send, u32 recv, u32 rsize) {
 }
 } // namespace
 
+bool services_find_file(const std::string& path, u32& lba, u32& size) {
+    Entry e{};
+    if (!find_file(path, e)) return false;
+    lba = e.lba; size = e.size;
+    return true;
+}
+bool services_read_bytes(u32 lba, u32 offset, u8* out, u32 size) {
+    u32 first = offset / kUser, count = (offset % kUser + size + kUser - 1) / kUser;
+    std::vector<u8> t(size_t(count) * kUser);
+    if (!read_sectors(lba + first, count, t.data())) return false;
+    memcpy(out, t.data() + offset % kUser, size);
+    return true;
+}
+
+// --- services provided by the game itself ------------------------------------
+namespace {
+struct Server { u32 fn, buffer, queue; };
+struct Call { u32 service, fno; std::vector<u32> args; std::function<void(u32)> done; };
+std::map<u32, Server> g_servers;
+std::map<u32, std::deque<Call>> g_calls;        // per queue
+std::map<u32, u32> g_loops;                     // queue -> thread
+}
+void rpc_to_game(u32 service, u32 fno, std::initializer_list<u32> args, std::function<void(u32)> done) {
+    auto it = g_servers.find(service);
+    if (it == g_servers.end()) rt_stop("the game has not registered this service", service, fno);
+    g_calls[it->second.queue].push_back({service, fno, args, std::move(done)});
+    if (auto t = g_loops.find(it->second.queue); t != g_loops.end()) kernel_wake(t->second);
+}
+void hle_rpc_register(Ctx& c) {                 // (data, id, function, buffer, cancel, buffer, queue)
+    g_servers[arg(c, 1)] = {arg(c, 2), arg(c, 3), arg(c, 6)};
+    ret(c, 0);
+}
+void hle_rpc_loop(Ctx& c) {
+    u32 queue = arg(c, 0);
+    g_loops[queue] = kernel_current_thread();
+    for (;;) {
+        auto& calls = g_calls[queue];
+        while (!calls.empty()) {
+            Call call = std::move(calls.front());
+            calls.pop_front();
+            Server s = g_servers.at(call.service);
+            for (size_t i = 0; i < call.args.size(); i++) wr<u32>(s.buffer + (u32)i * 4, call.args[i]);
+            c.r[4].sd[0] = (s32)call.fno;
+            c.r[5].sd[0] = (s32)s.buffer;
+            c.r[6].sd[0] = (s32)(call.args.size() * 4);
+            rt_dispatch(c, s.fn);
+            if (call.done) call.done(c.r[2].uw[0]);
+        }
+        kernel_sleep();
+    }
+}
+
 bool services_open_disc(const char* path) { return (g_disc = fopen(path, "rb")) != nullptr; }
 
 void hle_ok(Ctx& c) { ret(c, 0); }
@@ -109,6 +163,49 @@ void hle_load_module(Ctx& c) {
     printf("module: '%s' is provided natively\n", guest_str(arg(c, 0)).c_str());
     static s32 id = 10;
     ret(c, ++id);
+}
+// Plain file access, used for a few system and sound files. Read-only.
+namespace {
+struct OpenFile { u32 lba, size, at; std::string text; };
+std::map<u32, OpenFile> g_open_files;
+}
+void hle_file_open(Ctx& c) {
+    std::string name = guest_str(arg(c, 0));
+    OpenFile f{};
+    Entry e{};
+    bool ok = arg(c, 1) == 1;                   // reading only
+    if (ok && name.starts_with("cdrom0:")) { ok = find_file(name, e); f.lba = e.lba; f.size = e.size; }
+    else ok = false;
+    printf("file: open '%s' flags 0x%x -> %s\n", name.c_str(), arg(c, 1), ok ? "ok" : "refused");
+    u32 fd = 3;
+    while (g_open_files.count(fd)) fd++;
+    if (ok) g_open_files[fd] = f;
+    ret(c, ok ? (s64)fd : -1);
+}
+void hle_file_close(Ctx& c) { ret(c, g_open_files.erase(arg(c, 0)) ? 0 : -1); }
+void hle_file_seek(Ctx& c) {
+    auto it = g_open_files.find(arg(c, 0));
+    if (it == g_open_files.end()) return ret(c, -1);
+    OpenFile& f = it->second;
+    s64 base = arg(c, 2) == 1 ? f.at : arg(c, 2) == 2 ? f.size : 0, at = base + (s32)arg(c, 1);
+    if (at < 0) return ret(c, -1);
+    f.at = (u32)at;
+    ret(c, at);
+}
+void hle_file_read(Ctx& c) {
+    auto it = g_open_files.find(arg(c, 0));
+    if (it == g_open_files.end()) return ret(c, -1);
+    OpenFile& f = it->second;
+    u32 n = f.at >= f.size ? 0 : std::min(arg(c, 2), f.size - f.at);
+    std::vector<u8> t(n);
+    if (n && !services_read_bytes(f.lba, f.at, t.data(), n)) return ret(c, -1);
+    for (u32 i = 0; i < n; i++) wr<u8>(arg(c, 1) + i, t[i]);
+    f.at += n;
+    ret(c, n);
+}
+void hle_skip_video(Ctx& c) {
+    printf("video: '%s' SKIPPED, no native decoder yet\n", arg(c, 0) ? guest_str(arg(c, 0)).c_str() : "(selected earlier)");
+    ret(c, 0);
 }
 void hle_printf(Ctx& c) {
     std::string f = guest_str(arg(c, 0)), o;
@@ -139,6 +236,7 @@ void hle_rpc_call(Ctx& c) {
     u32 recv = arg(c, 5), rsize = arg(c, 6), fn = arg(c, 7), param = rd<u32>(c.r[29].uw[0]);
     bool done = sid == 0x80000400   ? memcard_serve(fno, send, recv, rsize)
                 : sid == 0x80000100 ? pad_serve(send, recv, rsize)
+                : sid < 0x1000      ? sound_serve(sid, fno, send, recv, rsize)
                                     : serve_disc(sid, fno, send, recv, rsize);
     if (!done) {
         printf("rpc: service 0x%x function 0x%x send %u bytes, expects %u\n", sid, fno, ssize, rsize);

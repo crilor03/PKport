@@ -14,7 +14,7 @@ _, OFF, BASE, _, SIZE, _, _, _ = struct.unpack_from("<8I", d, struct.unpack_from
 W = struct.unpack_from(f"<{SIZE // 4}I", d, OFF)
 sv = json.load(open(sys.argv[2]))
 F = sv["functions"]
-hi = max(b for _, b in sv["code_runs"])
+hi = sv["text_hi"]
 
 
 def fn(a):

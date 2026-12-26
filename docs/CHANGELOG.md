@@ -7,4 +7,7 @@
 - The original start-up code runs natively up to memory card initialisation.
 - Added arithmetic tests.
 - Added the native memory card and controller services, with tests that run the game's own libraries against them.
-- Start-up now completes save system set-up and stops at the start of sound initialisation.
+- Added the silent sound service, timer 0, calls from modules into the game, and read-only file access.
+- Videos are skipped until a decoder exists.
+- Start-up now reaches the menu map: `FIX` and `MAP1` load and the menu reacts to the pad, without a picture.
+- Added `tests/boot_test.ps1`.

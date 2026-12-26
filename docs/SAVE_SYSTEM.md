@@ -12,8 +12,8 @@ Files keep their card names, so a save is an ordinary folder that can be copied.
 - Creating a file that already exists empties it. This is assumed to match the console. Whether the game asks the
   player first has not been observed yet.
 
-Tested with the game's own card library (`tests/service_test.cpp`). No real save has been made: the game does not
-reach its menus yet.
+Tested with the game's own card library (`tests/service_test.cpp`). No real save has been made. The
+menu runs without a picture and already looks for `BASLUS-20478pksave` on the card.
 
 ## Not implemented
 
