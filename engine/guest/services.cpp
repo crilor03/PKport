@@ -10,6 +10,7 @@
 
 namespace {
 FILE* g_disc;
+u64 g_last_read;
 constexpr u32 kRaw = 2352, kHeader = 24, kUser = 2048;
 
 bool read_sectors(u32 lba, u32 count, u8* out) {
@@ -88,7 +89,7 @@ bool serve_disc(u32 sid, u32 fno, u32 send, u32 recv, u32 rsize) {
         u32 lba = rd<u32>(send), n = rd<u32>(send + 4), buf = rd<u32>(send + 8) & 0x1fffffff;
         if (n > RAM_SIZE / kUser || buf > RAM_SIZE - n * kUser) rt_stop("disc read outside memory", buf, n);
         if (!read_sectors(lba, n, g_ram + buf)) rt_stop("disc read failed", lba, n);
-        printf("disc: read lba %u, %u sectors -> 0x%x\n", lba, n, buf);
+        g_last_read = kernel_vblanks() + 1;
         return true;
     }
     if (sid == 0x80000595 && fno == 0xe) { wr<u32>(recv, 2); return true; } // drive ready
@@ -155,6 +156,8 @@ void hle_rpc_loop(Ctx& c) {
     }
 }
 
+bool services_loading(u64 now) { return g_last_read && now < g_last_read + 6; }
+
 bool services_open_disc(const char* path) { return (g_disc = fopen(path, "rb")) != nullptr; }
 
 void hle_ok(Ctx& c) { ret(c, 0); }
@@ -202,10 +205,6 @@ void hle_file_read(Ctx& c) {
     for (u32 i = 0; i < n; i++) wr<u8>(arg(c, 1) + i, t[i]);
     f.at += n;
     ret(c, n);
-}
-void hle_skip_video(Ctx& c) {
-    printf("video: '%s' SKIPPED, no native decoder yet\n", arg(c, 0) ? guest_str(arg(c, 0)).c_str() : "(selected earlier)");
-    ret(c, 0);
 }
 void hle_printf(Ctx& c) {
     std::string f = guest_str(arg(c, 0)), o;

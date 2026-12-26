@@ -25,6 +25,8 @@ static u32 g_status = 0x10000;
 static std::map<u32, u64> g_io_reads, g_io_writes, g_sys;
 static std::chrono::steady_clock::time_point g_start;
 
+static void (*g_on_stop)(const char*);
+void rt_on_stop(void (*fn)(const char*)) { g_on_stop = fn; }
 void rt_stop(const char* why, u32 a, u32 b) {
     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_start).count();
     printf("\nSTOP: %s (0x%x, 0x%x) after %.1f ms\n", why, a, b, ms);
@@ -43,6 +45,7 @@ void rt_stop(const char* why, u32 a, u32 b) {
     gfx_report();
     if (getenv("PK_DUMP_PROGRAMS")) gfx_dump_programs(getenv("PK_DUMP_PROGRAMS"));
     fflush(stdout);
+    if (g_on_stop) g_on_stop(why);
     _Exit(3);
 }
 
@@ -93,7 +96,7 @@ void rt_poll(Ctx& c, u32 pc) {
 }
 
 void rt_check_time() {
-    if (std::chrono::steady_clock::now() - g_start > std::chrono::seconds(g_seconds))
+    if (g_seconds && std::chrono::steady_clock::now() - g_start > std::chrono::seconds(g_seconds))
         rt_stop("time limit reached; last loop seen", g_poll_pc, g_poll_ra);
 }
 u32 rt_timer0_period() { return (g_timer0[1] & 0x180) == 0x180 ? g_timer0[2] : 0; }

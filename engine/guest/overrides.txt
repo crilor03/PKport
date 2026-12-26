@@ -15,4 +15,4 @@
 110fe8     hle_file_close      # sceClose
 111168     hle_file_seek       # sceLseek
 1113a0     hle_file_read       # sceRead
-281e90     hle_skip_video      # plays a .PSS video; skipped until a native decoder exists
+281e90     hle_play_video      # plays a .PSS video

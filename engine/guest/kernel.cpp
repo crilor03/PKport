@@ -5,6 +5,8 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <map>
 #include <vector>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -33,6 +35,7 @@ u32 g_cur = 1, g_heap_end, g_intc_mask, g_dmac_mask, g_vsync_flag, g_vsync_csr, 
 u64 g_order, g_vblanks;
 bool g_in_irq;
 void* g_main_fiber;
+std::chrono::nanoseconds g_skipped{0};          // time jumped over while loading
 double g_speed = 1;                             // tests can run the console clock faster than real time
 struct Clock {
     using duration = std::chrono::nanoseconds;
@@ -42,7 +45,7 @@ struct Clock {
     static constexpr bool is_steady = true;
     static time_point now() {
         static const auto start = std::chrono::steady_clock::now();
-        return time_point(duration((rep)(std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() * g_speed)));
+        return time_point(duration((rep)(std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() * g_speed)) + g_skipped);
     }
 };
 Clock::time_point g_next_vblank, g_next_tick, g_last_service;
@@ -117,7 +120,10 @@ void reschedule() {
     while (n < 0) {
         auto now = Clock::now();
         if (now - idle_since > std::chrono::seconds(3)) rt_stop("deadlock: every thread is waiting", g_cur, g_threads[g_cur].sema);
-        if (now < g_next_vblank) Sleep(1);
+        // The game reads the disc in small steps, one per picture. When everything is waiting for
+        // that and nothing is audible, go straight to the next step.
+        if (now < g_next_vblank && services_loading(g_vblanks) && sound_quiet()) g_skipped += g_next_vblank - now;
+        else if (now < g_next_vblank) Sleep(1);
         service_time();
         n = best_ready();
     }
@@ -156,6 +162,7 @@ bool signal(u32 id) {
 
 u64 kernel_vblanks() { return g_vblanks; }
 void kernel_set_speed(double factor) { g_speed = factor; }
+double kernel_seconds() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
 void kernel_on_vblank(void (*fn)(u64)) { g_on_vblank = fn; }
 u32 kernel_current_thread() { return g_cur; }
 // Transfers finish at once; their completion callbacks run when the program next allows interrupts.
@@ -190,7 +197,34 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS* e) {
     rt_stop("the program crashed", g_cur, 0);
 }
 
+// PK_PROFILE=from,to samples what the program is doing between those seconds.
+static void profile() {
+    const char* e = getenv("PK_PROFILE");
+    if (!e) return;
+    static HANDLE target;
+    static double from, to;
+    sscanf(e, "%lf,%lf", &from, &to);
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &target, THREAD_ALL_ACCESS, FALSE, 0);
+    CreateThread(nullptr, 0, [](void*) -> DWORD {
+        std::map<u64, u32> hits;
+        u64 base = (u64)GetModuleHandleW(nullptr);
+        Sleep((DWORD)(from * 1000));
+        for (u32 i = 0; i < (to - from) * 400; i++) {
+            Sleep(1);
+            CONTEXT c{};
+            c.ContextFlags = CONTEXT_CONTROL;
+            SuspendThread(target);
+            GetThreadContext(target, &c);
+            ResumeThread(target);
+            hits[c.Rip - base]++;
+        }
+        if (FILE* f = fopen("temp/profile.txt", "w")) { for (auto& [a, n] : hits) fprintf(f, "%llx %u\n", (unsigned long long)a, n); fclose(f); }
+        return 0;
+    }, nullptr, 0, nullptr);
+}
+
 void kernel_boot(void (*body)(Ctx&)) {
+    profile();
     SetUnhandledExceptionFilter(on_crash);
     timeBeginPeriod(1);                         // short waits would otherwise last about 15 ms
     g_main_fiber = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);

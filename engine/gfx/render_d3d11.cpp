@@ -457,6 +457,11 @@ void render_present_image(u32 w, u32 h, const u32* rgba) {
     auto v = make_image(w, h, rgba);
     if (v) show(v.p, 1, 1);
 }
+bool render_write_png(const char* path, u32 w, u32 h, const u32* rgba) {
+    std::vector<u8> rgb(w * h * 3);
+    for (u32 i = 0; i < w * h; i++) memcpy(&rgb[i * 3], &rgba[i], 3);
+    return write_png(path, w, h, rgb);
+}
 bool render_save(u32 id, u32 height, const char* png) {
     auto it = g_targets.find(id);
     if (it == g_targets.end()) return false;

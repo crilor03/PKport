@@ -48,6 +48,11 @@ int main(int argc, char** argv) {
         memset(g_ram + 0x3324c0, 0, 30);
         memcpy(g_ram + 0x3324c0, map.data(), map.size());
     }
+    video_enable(getenv("PK_VIDEOS") != nullptr);
+    if (const char* wav = getenv("PK_WAV")) {   // raw 48 kHz 16-bit stereo
+        static FILE* f = fopen(wav, "wb");
+        if (f) sound_set_output([](const s16* p, u32 n) { fwrite(p, 4, n, f); });
+    }
     if (const char* speed = getenv("PK_SPEED")) kernel_set_speed(atof(speed));
     // PK_SHOTS="600,900" saves those frames as PNG files in the folder PK_SHOT_DIR.
     if (const char* shots = getenv("PK_SHOTS")) {

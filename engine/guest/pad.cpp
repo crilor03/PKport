@@ -95,6 +95,7 @@ void publish() {
 } // namespace
 
 void pad_set_source(PadSource source, PadRumble rumble) { g_source = source; g_rumble = rumble; }
+void pad_read(PadState& s) { g_source(s); }
 void pad_vblank() { publish(); }
 
 bool pad_dma(u32 dest, u32 src, u32 size) {

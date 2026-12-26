@@ -49,4 +49,5 @@ enum class Effect : u32 {
 void render_effect(u32 target, Effect e);
 void render_present(u32 target, u32 height);
 void render_present_image(u32 w, u32 h, const u32* rgba); // whole-screen picture, used by videos
+bool render_write_png(const char* png, u32 w, u32 h, const u32* rgba);
 bool render_save(u32 target, u32 height, const char* png);

@@ -7,6 +7,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -166,10 +167,18 @@ u64 texture(u64 tex0) {
     std::pair<u64, u64> key{tex0 & 0x3ffffffffull, colours ? pal : R[0x3b]};
     Cached& c = g_cache[key];
     if (c.content && c.version == newest && render_has_image(c.content)) return c.content;
-    // Something changed nearby: rebuild the pixels and see whether the picture is known.
+    // Something changed nearby. Compare the raw bytes first: usually it is the same picture again.
+    Cursor at(f, block, bw);
+    u32 bx = l.pw / (l.bits == 32 ? 8 : l.bits == 8 ? 8 : 4), by = l.ph / (l.bits == 32 ? 4 : l.bits == 8 ? 4 : 8);
+    u64 raw = mix(key.first, key.second);
+    for (u32 y = 0; y < h; y += by) for (u32 x = 0; x < w; x += bx) {
+        u32 o = at(x, y) * l.bits / 8 % kMemory & ~255u;
+        for (u32 i = 0; i < 256; i += 8) { u64 v; memcpy(&v, g_mem + o + i, 8); raw = mix(raw, v); }
+    }
+    static std::unordered_map<u64, u64> known;
+    if (auto it = known.find(raw); it != known.end() && render_has_image(it->second)) { c = {it->second, newest}; return it->second; }
     static std::vector<u32> px;
     px.resize(w * h);
-    Cursor at(f, block, bw);
     u64 hash = mix(w << 16 | h, f + 1);
     for (u32 y = 0; y < h; y++) for (u32 x = 0; x < w; x++) {
         u32 i = at(x, y), v = 0;
@@ -189,6 +198,8 @@ u64 texture(u64 tex0) {
     for (size_t i = 0; i + 1 < px.size(); i += 2) hash = mix(hash, (u64)px[i] << 32 | px[i + 1]);
     if (!render_has_image(hash)) render_add_image(hash, w, h, px.data());
     c = {hash, newest};
+    if (known.size() > 20000) known.clear();
+    known[raw] = hash;
     return hash;
 }
 
@@ -225,12 +236,12 @@ void trace() {
             g_trace_index++, s.target, s.depth, s.depth_write ? "w" : "-", s.depth_test, s.write_mask, (u32)s.src, (u32)s.dst, (u32)s.op, s.constant_factor,
             s.premultiply, s.premultiply_alpha, (u32)s.texturing, (unsigned long long)s.texture, s.texture_width, s.texture_height, s.alpha_test, s.alpha_ref,
             s.dest_alpha_test, g_batch.size() / 3, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], c[0], c[1], c[2], c[3], (unsigned long long)g_at_state[127],
-            (unsigned long long)g_at_state[0x47], (unsigned long long)g_at_state[0x42], (unsigned long long)g_at_state[6], (unsigned long long)g_at_state[0x4c], (unsigned long long)g_at_state[0x46], g_skip ? " SKIPPED" : "");
+            (unsigned long long)g_at_state[0x47], (unsigned long long)g_at_state[0x42], (unsigned long long)g_at_state[6], (unsigned long long)g_at_state[0x4c], (unsigned long long)g_at_state[0x46], "");
 }
 
 void flush() {
     if (g_trace && !g_batch.empty()) trace();
-    if (!g_batch.empty() && !g_skip) { render_draw(g_state, g_batch.data(), (u32)g_batch.size()); g_draw_calls++; g_triangles += g_batch.size() / 3; }
+    if (!g_batch.empty()) { render_draw(g_state, g_batch.data(), (u32)g_batch.size()); g_draw_calls++; g_triangles += g_batch.size() / 3; }
     g_batch.clear();
 }
 
@@ -347,8 +358,13 @@ void vertex(u32 x, u32 y, u32 z, bool draw) {
     g_queue[g_queued++] = r;
     if (g_queued < need) return;
     Raw* q = g_queue;
-    if (draw && g_effect >= 0) { flush(); render_effect(g_state.target, (Effect)g_effect); }
-    if (draw && (!g_skip || g_trace)) switch (type) {
+    if (draw && g_effect >= 0) {
+        flush();
+        if (g_trace) render_save(g_state.target, 448, ("temp/shots/fx" + std::to_string(g_trace_index) + "_before.png").c_str());
+        render_effect(g_state.target, (Effect)g_effect);
+        if (g_trace) fprintf(g_trace, "effect %d on %x\n", g_effect, g_state.target);
+    }
+    if (draw && !g_skip) switch (type) {
         case 3: case 4: case 5: triangle(q[0], q[1], q[2]); break;
         case 6: {
             Raw a = q[0], b = q[1], c = q[1], d = q[1];
@@ -476,8 +492,10 @@ void scene_display_write(u32 a, u64 v) {
     if ((i == 7 || i == 9) && g_display[i] != v) g_flip = true;
     g_display[i] = v;
 }
+static bool g_hold;
+void scene_hold(bool on) { g_hold = on; }
 void scene_vblank() {
-    if (!g_flip) return;
+    if (!g_flip || g_hold) return;
     g_flip = false;
     g_frames++;
     flush();
