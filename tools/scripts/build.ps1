@@ -13,6 +13,8 @@ if ($Translate) {
     if ($LASTEXITCODE) { exit 1 }
     python -I "$root\tools\scripts\recompile.py" "$files\files\SLUS_204.78" "$files\analysis\survey.json" "$root\build\generated" 72
     if ($LASTEXITCODE) { exit 1 }
+    python -I "$root\tools\scripts\recompile_vu.py" "$root\build\generated\vu_programs.cpp" "$files\programs" "$files\files\SLUS_204.78"
+    if ($LASTEXITCODE) { exit 1 }
 }
 & $cmake -S $root -B "$root\build\dev" -G Ninja "-DCMAKE_CXX_COMPILER=$cxx" | Out-File "$root\logs\configure.log"
 if ($LASTEXITCODE) { Get-Content "$root\logs\configure.log" -Tail 30; exit 1 }

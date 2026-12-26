@@ -18,7 +18,10 @@ void kernel_poll();
 u64 kernel_vblanks();
 u32 kernel_current_thread();
 
+void kernel_on_vblank(void (*fn)(u64 count));
+void kernel_set_speed(double factor);
 void kernel_wake(u32 thread);
+void kernel_dma_done(u32 channel);
 void kernel_sleep();
 
 bool services_open_disc(const char* path);

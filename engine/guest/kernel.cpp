@@ -1,12 +1,14 @@
 // Native replacements for the console's system services: threads (Windows
 // fibers), semaphores, interrupt callbacks and vertical-blank timing.
 #include "runtime.h"
+#include "scene.h"
 
 #include <chrono>
 #include <cstdio>
 #include <vector>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <timeapi.h>
 
 namespace {
 enum State { Free, Dormant, Ready, SleepWait, SemaWait };
@@ -25,20 +27,33 @@ struct Handler { u32 cause, fn, arg, gp; bool dmac; };
 Thread g_threads[64];
 Sema g_semas[256];
 std::vector<Handler> g_handlers;
+u32 g_dma_pending;
+void (*g_on_vblank)(u64);
 u32 g_cur = 1, g_heap_end, g_intc_mask, g_dmac_mask, g_vsync_flag, g_vsync_csr, g_sif_reg[32];
 u64 g_order, g_vblanks;
 bool g_in_irq;
 void* g_main_fiber;
-using Clock = std::chrono::steady_clock;
+double g_speed = 1;                             // tests can run the console clock faster than real time
+struct Clock {
+    using duration = std::chrono::nanoseconds;
+    using rep = duration::rep;
+    using period = duration::period;
+    using time_point = std::chrono::time_point<Clock>;
+    static constexpr bool is_steady = true;
+    static time_point now() {
+        static const auto start = std::chrono::steady_clock::now();
+        return time_point(duration((rep)(std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() * g_speed)));
+    }
+};
 Clock::time_point g_next_vblank, g_next_tick, g_last_service;
 constexpr auto kField = std::chrono::nanoseconds(16683350);     // 59.94 Hz
 
-void run_irq(u32 cause) {
-    if (!(g_intc_mask & (1u << cause))) return;
+void run_irq(u32 cause, bool dmac = false) {
+    if (!((dmac ? g_dmac_mask : g_intc_mask) & (1u << cause))) return;
     g_in_irq = true;
     static Ctx irq[2];
     for (auto h : std::vector<Handler>(g_handlers)) {
-        if (h.dmac || h.cause != cause) continue;
+        if (h.dmac != dmac || h.cause != cause) continue;
         Ctx& c = irq[0];
         c = Ctx{};
         c.vf[0].f[3] = 1.0f;
@@ -54,6 +69,11 @@ void run_irq(u32 cause) {
 
 void service_time() {
     if (g_in_irq) return;
+    while (g_dma_pending) {
+        u32 i = (u32)__builtin_ctz(g_dma_pending);
+        g_dma_pending &= ~(1u << i);
+        run_irq(i, true);
+    }
     auto now = Clock::now();
     sound_advance(std::chrono::duration<double>(now - g_last_service).count());
     g_last_service = now;
@@ -69,6 +89,8 @@ void service_time() {
     if (g_next_vblank < now) g_next_vblank = now + kField;
     g_vblanks++;
     pad_vblank();
+    scene_vblank();
+    if (g_on_vblank) g_on_vblank(g_vblanks);
     if (g_vsync_flag) wr<u32>(g_vsync_flag, 1);
     if (g_vsync_csr) wr<u64>(g_vsync_csr, (g_vblanks & 1) << 13);
     g_vsync_flag = g_vsync_csr = 0;
@@ -133,7 +155,14 @@ bool signal(u32 id) {
 } // namespace
 
 u64 kernel_vblanks() { return g_vblanks; }
+void kernel_set_speed(double factor) { g_speed = factor; }
+void kernel_on_vblank(void (*fn)(u64)) { g_on_vblank = fn; }
 u32 kernel_current_thread() { return g_cur; }
+// Transfers finish at once; their completion callbacks run when the program next allows interrupts.
+void kernel_dma_done(u32 base) {
+    static const u32 order[] = {0x10008000, 0x10009000, 0x1000a000, 0, 0, 0, 0, 0, 0x1000d000, 0x1000d400};
+    for (u32 i = 0; i < 10; i++) if (order[i] == base && (g_dmac_mask >> i & 1)) g_dma_pending |= 1u << i;
+}
 void kernel_wake(u32 id) { if (g_threads[id].state == SleepWait) make_ready(g_threads[id]); else g_threads[id].wakeups++; }
 void kernel_sleep() {
     Thread& t = g_threads[g_cur];
@@ -142,7 +171,28 @@ void kernel_sleep() {
     reschedule();
 }
 
+static LONG WINAPI on_crash(EXCEPTION_POINTERS* e) {
+    printf("\nCRASH: code 0x%lx at module offset 0x%llx, data address 0x%llx\n", e->ExceptionRecord->ExceptionCode,
+           (unsigned long long)((u8*)e->ExceptionRecord->ExceptionAddress - (u8*)GetModuleHandleW(nullptr)),
+           (unsigned long long)(e->ExceptionRecord->NumberParameters > 1 ? e->ExceptionRecord->ExceptionInformation[1] : 0));
+    void* frames[40];
+    u64 base = (u64)GetModuleHandleW(nullptr);
+    CONTEXT c = *e->ContextRecord;
+    printf("stack:");
+    for (int i = 0; i < 40 && c.Rip; i++) {
+        printf(" %llx", (unsigned long long)(c.Rip - base));
+        DWORD64 image; void* data; DWORD64 frame;
+        PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(c.Rip, &image, nullptr);
+        if (!f) break;
+        RtlVirtualUnwind(0, image, c.Rip, f, &c, &data, &frame, nullptr);
+    }
+    (void)frames;
+    rt_stop("the program crashed", g_cur, 0);
+}
+
 void kernel_boot(void (*body)(Ctx&)) {
+    SetUnhandledExceptionFilter(on_crash);
+    timeBeginPeriod(1);                         // short waits would otherwise last about 15 ms
     g_main_fiber = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
     Thread& t = g_threads[1];
     t.state = Ready;

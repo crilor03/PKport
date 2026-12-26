@@ -1,6 +1,8 @@
 // Development runtime for translated code: memory, dispatch and boot tracing.
 // It reports the first unimplemented service instead of faking a result.
 #include "runtime.h"
+#include "frontend.h"
+#include "scene.h"
 
 #include <algorithm>
 #include <chrono>
@@ -13,7 +15,6 @@
 
 alignas(64) u8 g_ram[RAM_SIZE];
 static u8 g_spr[16384];
-alignas(16) static V128 g_vu0mem[256];
 
 static const u32 kBudget = 1 << 16;
 static u32 g_ring[16], g_ring_pos;
@@ -39,12 +40,20 @@ void rt_stop(const char* why, u32 a, u32 b) {
     for (auto& [n, k] : g_io_writes) printf(" %x x%llu", n, (unsigned long long)k);
     printf("\n");
     sound_report();
+    gfx_report();
+    if (getenv("PK_DUMP_PROGRAMS")) gfx_dump_programs(getenv("PK_DUMP_PROGRAMS"));
     fflush(stdout);
     _Exit(3);
 }
 
 u8* rt_slow_ptr(u32 a, u32 size) {
     if ((a >> 28) == 7) { u32 o = a & 0x3fff; return o + size <= sizeof g_spr ? g_spr + o : nullptr; }
+    if ((a & 0xffff0000u) == 0x11000000u) {     // vector unit data memory as seen by the main program
+        u32 o = a & 0xffff;
+        if (o >= 0xc000 && o + size <= 0x10000) return gfx_vu1_memory() + o - 0xc000;
+        if (o >= 0x4000 && o < 0x8000) return gfx_vu0_memory() + (o & 0xfff);
+        return nullptr;
+    }
     // 0x2/0x3 are uncached views of RAM; 0x8/0xA are the kernel-segment views.
     u32 p = (a >> 29) == 1 ? a & 0x0fffffff : a & 0x1fffffff;
     return p <= RAM_SIZE - size ? g_ram + p : nullptr;
@@ -53,6 +62,7 @@ u64 rt_io_read(u32 a, u32) {
     if (a < 0x10000000 || a >= 0x20000000) rt_stop("read outside mapped memory", a, 0);
     g_io_reads[a]++;
     if (a >= 0x10000000 && a < 0x10000040) return g_timer0[(a >> 4) & 3];
+    if (a >= 0x10008000 && a < 0x1000e000) return gfx_dma_read(a);
     return 0;
 }
 void rt_io_write(u32 a, u64 v, u32) {
@@ -60,6 +70,8 @@ void rt_io_write(u32 a, u64 v, u32) {
     g_io_writes[a]++;
     // Interrupt flags in the timer mode are cleared by writing one, so they never stay set here.
     if (a >= 0x10000000 && a < 0x10000040) g_timer0[(a >> 4) & 3] = (u32)v & 0xf3ffu;
+    if (a >= 0x10008000 && a < 0x1000e000) gfx_dma_write(a, (u32)v);
+    if (a >= 0x12000000 && a < 0x12000100) scene_display_write(a, v);
 }
 
 void rt_dispatch(Ctx& c, u32 t) {
@@ -95,11 +107,11 @@ void rt_mtc0(Ctx&, int r, u32 v) { if (r == 12) g_status = v; }
 void rt_int_enable(Ctx&, bool on) { g_status = on ? g_status | 0x10000 : g_status & ~0x10000u; }
 bool rt_cpcond0(Ctx&) { return true; }
 u32 rt_cfc2(Ctx& c, int r) { F32 q{c.vq}; return r < 16 ? c.vi[r] : r == 22 ? q.u : 0; }
-void rt_ctc2(Ctx& c, int r, u32 v) { if (r > 0 && r < 16) c.vi[r] = v & 0xffff; if (r == 22) { F32 q; q.u = v; c.vq = q.f; } }
-void rt_vcallms(Ctx& c, u32 a) { rt_stop("VU0 microprogram not reimplemented yet", a, c.r[31].uw[0]); }
-V128 rt_vu0_load(u32 q) { return g_vu0mem[q & 255]; }
+void rt_ctc2(Ctx& c, int r, u32 v) { if (r > 0 && r < 16) { c.vi[r] = v & 0xffff; gfx_signal_vu0(c); } if (r == 22) { F32 q; q.u = v; c.vq = q.f; } }
+void rt_vcallms(Ctx& c, u32 a) { gfx_run_vu0(c, a); }
+V128 rt_vu0_load(u32 q) { V128 v; memcpy(&v, gfx_vu0_memory() + (q & 255) * 16, 16); return v; }
 void rt_vu0_store(u32 q, const V128& v, int dest) {
-    for (int i = 0; i < 4; i++) if (dest & (8 >> i)) g_vu0mem[q & 255].u[i] = v.u[i];
+    for (int i = 0; i < 4; i++) if (dest & (8 >> i)) memcpy(gfx_vu0_memory() + (q & 255) * 16 + i * 4, &v.u[i], 4);
 }
 
 void rt_count_syscall(s32 n) { g_sys[(u32)n]++; }
