@@ -1,0 +1,35 @@
+# Original game dumps and disc images
+*.chd
+*.iso
+*.bin
+*.cue
+*.img
+# Extracted or derived copyrighted data
+/assets/extracted/
+/assets/processed/
+/generated/
+*.elf
+*.irx
+# Tools, dependencies, builds
+/tools/*
+!/tools/scripts/
+/third_party/
+/build/
+/dist/
+*.exe
+*.dll
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+__pycache__/
+# Local state and secrets
+/temp/
+/cache/
+/logs/
+/saves/
+/config/*.local*
+*.token
+*.secret
+.env

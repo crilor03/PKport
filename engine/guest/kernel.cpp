@@ -1,0 +1,273 @@
+// Native replacements for the console's system services: threads (Windows
+// fibers), semaphores, interrupt callbacks and vertical-blank timing.
+#include "runtime.h"
+
+#include <chrono>
+#include <cstdio>
+#include <vector>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+namespace {
+enum State { Free, Dormant, Ready, SleepWait, SemaWait };
+struct Thread {
+    State state = Free;
+    bool suspended = false;
+    void* fiber = nullptr;
+    Ctx ctx{};
+    u32 entry = 0, stack = 0, stack_size = 0, gp = 0, arg = 0, sema = 0;
+    s32 init_prio = 0, prio = 0, wakeups = 0;
+    u64 order = 0;
+};
+struct Sema { bool used = false; s32 count = 0, max = 0, init = 0, waiting = 0; u32 attr = 0, option = 0; };
+struct Handler { u32 cause, fn, arg, gp; bool dmac; };
+
+Thread g_threads[64];
+Sema g_semas[256];
+std::vector<Handler> g_handlers;
+u32 g_cur = 1, g_heap_end, g_intc_mask, g_dmac_mask, g_vsync_flag, g_vsync_csr, g_sif_reg[32];
+u64 g_order, g_vblanks;
+bool g_in_irq;
+void* g_main_fiber;
+using Clock = std::chrono::steady_clock;
+Clock::time_point g_next_vblank;
+constexpr auto kField = std::chrono::nanoseconds(16683350);     // 59.94 Hz
+
+void run_irq(u32 cause) {
+    if (!(g_intc_mask & (1u << cause))) return;
+    g_in_irq = true;
+    static Ctx irq[2];
+    for (auto h : std::vector<Handler>(g_handlers)) {
+        if (h.dmac || h.cause != cause) continue;
+        Ctx& c = irq[0];
+        c = Ctx{};
+        c.vf[0].f[3] = 1.0f;
+        c.budget = 1 << 30;
+        c.r[4].sd[0] = (s32)cause;
+        c.r[5].sd[0] = (s32)h.arg;
+        c.r[28].sd[0] = (s32)h.gp;
+        c.r[29].sd[0] = 0x81ff0;                                // below the game image, unused by it
+        rt_dispatch(c, h.fn);
+    }
+    g_in_irq = false;
+}
+
+void service_time() {
+    if (g_in_irq) return;
+    auto now = Clock::now();
+    if (now < g_next_vblank) return;
+    g_next_vblank += kField;
+    if (g_next_vblank < now) g_next_vblank = now + kField;
+    g_vblanks++;
+    if (g_vsync_flag) wr<u32>(g_vsync_flag, 1);
+    if (g_vsync_csr) wr<u64>(g_vsync_csr, (g_vblanks & 1) << 13);
+    g_vsync_flag = g_vsync_csr = 0;
+    run_irq(2);
+    run_irq(3);
+}
+
+int best_ready() {
+    int best = -1;
+    for (int i = 1; i < 64; i++) {
+        Thread& t = g_threads[i];
+        if (t.state != Ready || t.suspended) continue;
+        if (best < 0 || t.prio < g_threads[best].prio ||
+            (t.prio == g_threads[best].prio && t.order < g_threads[best].order)) best = i;
+    }
+    return best;
+}
+
+// Switch to the most important runnable thread, idling on the field clock if none is.
+void reschedule() {
+    if (g_in_irq) return;
+    int n = best_ready();
+    auto idle_since = Clock::now();
+    while (n < 0) {
+        auto now = Clock::now();
+        if (now - idle_since > std::chrono::seconds(3)) rt_stop("deadlock: every thread is waiting", g_cur, g_threads[g_cur].sema);
+        if (now < g_next_vblank) Sleep(1);
+        service_time();
+        n = best_ready();
+    }
+    if ((u32)n == g_cur) return;
+    g_cur = (u32)n;
+    SwitchToFiber(g_threads[n].fiber);
+}
+void make_ready(Thread& t) { t.state = Ready; t.order = ++g_order; }
+
+void CALLBACK thread_main(void* p) {
+    Thread& t = *(Thread*)p;
+    for (;;) {
+        t.ctx = Ctx{};
+        t.ctx.vf[0].f[3] = 1.0f;
+        t.ctx.budget = 1 << 16;
+        t.ctx.r[4].sd[0] = (s32)t.arg;
+        t.ctx.r[28].sd[0] = (s32)t.gp;
+        t.ctx.r[29].sd[0] = (s32)(t.stack + t.stack_size - 0x20);
+        rt_dispatch(t.ctx, t.entry);
+        t.state = Dormant;
+        reschedule();
+    }
+}
+
+bool signal(u32 id) {
+    if (id >= 256 || !g_semas[id].used) return false;
+    Sema& s = g_semas[id];
+    int w = -1;
+    for (int i = 1; i < 64; i++)
+        if (g_threads[i].state == SemaWait && g_threads[i].sema == id && (w < 0 || g_threads[i].order < g_threads[w].order)) w = i;
+    if (w >= 0) { s.waiting--; make_ready(g_threads[w]); }
+    else if (s.count < s.max || s.max == 0) s.count++;
+    return true;
+}
+} // namespace
+
+u64 kernel_vblanks() { return g_vblanks; }
+u32 kernel_current_thread() { return g_cur; }
+
+void kernel_boot(void (*body)(Ctx&)) {
+    g_main_fiber = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
+    Thread& t = g_threads[1];
+    t.state = Ready;
+    t.fiber = g_main_fiber;
+    t.ctx.vf[0].f[3] = 1.0f;
+    t.ctx.budget = 1 << 16;
+    g_next_vblank = Clock::now() + kField;
+    body(t.ctx);
+}
+
+void kernel_poll() {
+    service_time();
+    int n = best_ready();
+    if (!g_in_irq && n > 0 && g_threads[n].prio < g_threads[g_cur].prio) reschedule();
+}
+
+void rt_syscall(Ctx& c) {
+    s32 n = c.r[3].sw[0];
+    rt_count_syscall(n);
+    u32 a0 = c.r[4].uw[0], a1 = c.r[5].uw[0], a2 = c.r[6].uw[0], a3 = c.r[7].uw[0], t0 = c.r[8].uw[0];
+    auto ret = [&](s64 v) { c.r[2].sd[0] = v; };
+    bool valid = a0 > 0 && a0 < 64 && g_threads[a0].state != Free;
+    s32 k = n < 0 ? -n : n;                     // negative numbers are the interrupt-safe variants
+    switch (k) {
+    case 2: ret(0); break;                      // display mode: the native window decides this
+    case 16: case 18: g_handlers.push_back({a0, a1, a3, c.r[28].uw[0], k == 18}); ret((s64)g_handlers.size()); break;
+    case 17: case 19:
+        if (a1 && a1 <= g_handlers.size()) g_handlers[a1 - 1].cause = ~0u;
+        ret(0); break;
+    case 20: case 26: { bool was = g_intc_mask >> a0 & 1; g_intc_mask |= 1u << a0; ret(!was); break; }
+    case 21: case 27: { bool was = g_intc_mask >> a0 & 1; g_intc_mask &= ~(1u << a0); ret(was); break; }
+    case 22: case 28: { bool was = g_dmac_mask >> a0 & 1; g_dmac_mask |= 1u << a0; ret(!was); break; }
+    case 23: case 29: { bool was = g_dmac_mask >> a0 & 1; g_dmac_mask &= ~(1u << a0); ret(was); break; }
+    case 32: {
+        int id = -1;
+        for (int i = 2; i < 64 && id < 0; i++) if (g_threads[i].state == Free) id = i;
+        if (id < 0) { ret(-1); break; }
+        Thread& t = g_threads[id];
+        void* old = t.fiber;
+        t = Thread{};
+        t.fiber = old;
+        t.state = Dormant;
+        t.entry = rd<u32>(a0 + 4); t.stack = rd<u32>(a0 + 8); t.stack_size = rd<u32>(a0 + 12);
+        t.gp = rd<u32>(a0 + 16); t.init_prio = t.prio = rd<s32>(a0 + 20);
+        printf("thread %d created: entry 0x%x priority %d\n", id, t.entry, t.prio);
+        ret(id);
+        break;
+    }
+    case 33: if (valid && a0 != g_cur) g_threads[a0].state = Free; ret(valid ? a0 : -1); break;
+    case 34: {
+        if (!valid || g_threads[a0].state != Dormant) { ret(-1); break; }
+        Thread& t = g_threads[a0];
+        t.arg = a1; t.prio = t.init_prio; t.wakeups = 0;
+        if (t.fiber) DeleteFiber(t.fiber);
+        t.fiber = CreateFiberEx(1 << 20, 64 << 20, FIBER_FLAG_FLOAT_SWITCH, thread_main, &t);
+        make_ready(t);
+        ret(a0);
+        kernel_poll();
+        break;
+    }
+    case 35: g_threads[g_cur].state = Dormant; reschedule(); break;
+    case 36: g_threads[g_cur].state = Free; reschedule(); break;
+    case 37: if (valid && a0 != g_cur) g_threads[a0].state = Dormant; ret(valid ? a0 : -1); break;
+    case 41: case 42:
+        if (!valid && a0) { ret(-1); break; }
+        { Thread& t = g_threads[a0 ? a0 : g_cur]; ret(t.prio); t.prio = (s32)a1; t.order = ++g_order; }
+        if (n > 0) reschedule();
+        break;
+    case 43: case 44: g_threads[g_cur].order = ++g_order; ret(a0); if (n > 0) reschedule(); break;
+    case 47: ret(g_cur); break;
+    case 48: case 49: {
+        Thread& t = g_threads[a0 < 64 && a0 ? a0 : g_cur];
+        static const u32 st[] = {0, 16, 2, 4, 4};
+        u32 s = &t == &g_threads[g_cur] ? 1 : st[t.state];
+        if (a1) {
+            wr<u32>(a1, s); wr<u32>(a1 + 4, t.entry); wr<u32>(a1 + 8, t.stack); wr<u32>(a1 + 12, t.stack_size);
+            wr<u32>(a1 + 16, t.gp); wr<s32>(a1 + 20, t.init_prio); wr<s32>(a1 + 24, t.prio);
+        }
+        ret(s);
+        break;
+    }
+    case 50: {
+        Thread& t = g_threads[g_cur];
+        ret(g_cur);
+        if (t.wakeups > 0) t.wakeups--; else { t.state = SleepWait; reschedule(); }
+        break;
+    }
+    case 51: case 52:
+        if (!valid) { ret(-1); break; }
+        if (g_threads[a0].state == SleepWait) make_ready(g_threads[a0]); else g_threads[a0].wakeups++;
+        ret(a0);
+        if (n > 0) kernel_poll();
+        break;
+    case 53: case 54: ret(valid ? g_threads[a0].wakeups : -1); if (valid) g_threads[a0].wakeups = 0; break;
+    case 55: case 56: if (valid) g_threads[a0].suspended = true; ret(valid ? a0 : -1); if (n > 0) reschedule(); break;
+    case 57: case 58: if (valid) g_threads[a0].suspended = false; ret(valid ? a0 : -1); if (n > 0) kernel_poll(); break;
+    case 60: {
+        Thread& t = g_threads[1];
+        t.gp = a0; t.stack_size = a2;
+        t.stack = a1 == 0xffffffffu ? RAM_SIZE - a2 : a1;
+        ret((s32)(t.stack + a2 - 0x2a0));
+        break;
+    }
+    case 61: g_heap_end = a1 == 0xffffffffu ? g_threads[1].stack : a0 + a1; ret((s32)g_heap_end); break;
+    case 62: ret((s32)g_heap_end); break;
+    case 64: {
+        int id = -1;
+        for (int i = 1; i < 256 && id < 0; i++) if (!g_semas[i].used) id = i;
+        if (id >= 0) g_semas[id] = {true, rd<s32>(a0 + 8), rd<s32>(a0 + 4), rd<s32>(a0 + 8), 0, rd<u32>(a0 + 16), rd<u32>(a0 + 20)};
+        ret(id);
+        break;
+    }
+    case 65: if (a0 < 256) g_semas[a0].used = false; ret(a0); break;
+    case 66: case 67: ret(signal(a0) ? (s64)a0 : -1); if (n > 0) kernel_poll(); break;
+    case 68: {
+        if (a0 >= 256 || !g_semas[a0].used) { ret(-1); break; }
+        ret(a0);
+        if (g_semas[a0].count > 0) { g_semas[a0].count--; break; }
+        Thread& t = g_threads[g_cur];
+        g_semas[a0].waiting++;
+        t.sema = a0; t.state = SemaWait; t.order = ++g_order;
+        reschedule();
+        break;
+    }
+    case 69: case 70:
+        if (a0 < 256 && g_semas[a0].used && g_semas[a0].count > 0) { g_semas[a0].count--; ret(a0); } else ret(-1);
+        break;
+    case 71: case 72: {
+        if (a0 >= 256 || !g_semas[a0].used) { ret(-1); break; }
+        Sema& s = g_semas[a0];
+        wr<s32>(a1, s.count); wr<s32>(a1 + 4, s.max); wr<s32>(a1 + 8, s.init); wr<s32>(a1 + 12, s.waiting);
+        ret(a0);
+        break;
+    }
+    case 100: case 104: case 106: ret(0); break; // cache maintenance has no native equivalent
+    case 112: ret(0); break;
+    case 113: ret(0); break;
+    case 115: g_vsync_flag = a0; g_vsync_csr = a1; ret(0); break;
+    case 121: g_sif_reg[a0 & 31] = a1; ret(0); break;
+    case 127: ret(RAM_SIZE); break;
+    default:
+        (void)t0;
+        rt_stop("system service not implemented", (u32)n, c.r[31].uw[0]);
+    }
+}

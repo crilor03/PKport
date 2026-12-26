@@ -1,0 +1,30 @@
+# Architecture
+
+## Implemented
+
+```
+user's CHD -> extract_disc.py -> code_survey.py -> recompile.py -> C++ -> clang -> x64
+```
+
+| Part | Role |
+|---|---|
+| `engine/guest/guest.h` | Register context, memory access, arithmetic with console semantics |
+| `engine/guest/kernel.cpp` | Threads (Windows fibers), semaphores, 59.94 Hz vertical blank |
+| `engine/guest/services.cpp` | Disc access, module loading, text output |
+| `engine/guest/runtime.cpp` | Dispatch, memory views, diagnostics, `boot_probe` entry point |
+| `engine/guest/overrides.txt` | Original library functions replaced by native ones |
+
+Rules:
+
+- Translated code is ordinary compiled C++. There is no instruction interpreter.
+- Console libraries are replaced at function level. Hardware is not modelled.
+- An unimplemented service stops with its name and caller. It never returns a made-up success silently.
+  Known exception: graphics device registers currently read as zero and ignore writes.
+- Game data keeps its original addresses, so achievement conditions can later read them directly.
+
+## Planned, not implemented
+
+- Native renderer behind the PS2GL API (SDL3 window; graphics API to be chosen after the VU1 study).
+- Audio, input, save and video services at the same boundary.
+- `PKGame.exe` and a separate launcher exchanging settings through files in `config/` and process exit codes.
+- Mod loading at the disc service: a file request is first resolved against enabled mods.

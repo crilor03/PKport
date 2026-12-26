@@ -1,0 +1,11 @@
+# Original library functions replaced by native code (SLUS-20478 v1.00 only).
+# address  native function     original name (identified from code structure and strings)
+10d910     hle_ok              # libkernl start-up patches to the console kernel, not applicable
+10f508     hle_ok              # sceSifInitRpc
+10fb78     hle_rpc_bind        # sceSifBindRpc
+10fd48     hle_rpc_call        # sceSifCallRpc
+114cf0     hle_one             # sceSifRebootIop
+114cb8     hle_one             # sceSifSyncIop
+1147f0     hle_load_module     # sceSifLoadModule
+10ed60     hle_printf          # scePrintf
+125a68     hle_printf          # printf
