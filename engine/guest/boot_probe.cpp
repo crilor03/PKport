@@ -42,12 +42,7 @@ int main(int argc, char** argv) {
     if (!services_open_disc(argv[2])) { puts("cannot open disc image"); return 1; }
     if (!memcard_open_folder(argv[3])) { puts("cannot open memory card folder"); return 1; }
     if (!rt_load_game(argv[1], argc > 4 ? atoi(argv[4]) : 10)) return 1;
-    if (argc > 6) {                             // the game's own list of maps to start with
-        std::string map = std::string("GAME:") + argv[6];
-        if (map.size() > 29) { puts("map name is too long"); return 1; }
-        memset(g_ram + 0x3324c0, 0, 30);
-        memcpy(g_ram + 0x3324c0, map.data(), map.size());
-    }
+    if (argc > 6 && !rt_first_map(argv[6])) { puts("map name is too long"); return 1; }
     video_enable(getenv("PK_VIDEOS") != nullptr);
     if (const char* wav = getenv("PK_WAV")) {   // raw 48 kHz 16-bit stereo
         static FILE* f = fopen(wav, "wb");
@@ -64,6 +59,8 @@ int main(int argc, char** argv) {
             static const u64 trace = getenv("PK_TRACE") ? strtoull(getenv("PK_TRACE"), nullptr, 10) : 0;
             if (trace && n == trace) scene_trace("temp/trace.txt");
             if (trace && n == trace + 4) scene_trace(nullptr);
+            static u64 shown = 0;
+            if (n % 300 == 0) { printf("pace: %llu of 300 pictures\n", (unsigned long long)(scene_shown() - shown)); shown = scene_shown(); }
             for (u64 f : frames) if (f == n) printf("picture %llu %s\n", (unsigned long long)n, scene_save((prefix + std::to_string(n) + ".png").c_str()) ? "saved" : "NOT saved");
         });
     }

@@ -449,7 +449,7 @@ void render_present(u32 id, u32 height) {
     g_frame++;
     if (dev && g_frame % 120 == 0) std::erase_if(g_images, [](auto& i) { return i.second.used + 600 < g_frame; });
     auto it = g_targets.find(id);
-    if (it != g_targets.end()) show(it->second.srv.p, 640.0f / it->second.width, (float)height / kTargetHeight);
+    if (it != g_targets.end()) show(it->second.srv.p, 639.0f / it->second.width, (height - 1.0f) / kTargetHeight);
 }
 void render_present_image(u32 w, u32 h, const u32* rgba) {
     g_frame++;

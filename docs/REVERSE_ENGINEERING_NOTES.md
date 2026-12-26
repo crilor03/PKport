@@ -73,6 +73,25 @@ The sound engine's clock is timer 0: 147.456 MHz / 60000, about 2.5 ticks per mi
 - `MAP1` is the main menu. It looks for saves in `BASLUS-20478pksave`.
 - The game sets its internal window title to "Rayman M", left over from the engine's previous project.
 
+## Graphics
+
+- Two 640x448 pictures at pages `0x00` and `0x8C`, 16-bit depth at `0x118`, a 16-bit copy of the scene at `0x15E`.
+- Character shadow: shadow volumes are counted around grey 120, the top bit is kept, a shifted 16-bit copy moves green
+  into alpha, the edge is blurred and the saved scene is multiplied by it.
+- VU0 works in parallel: its program waits for the main program to write integer register 6, then processes one block.
+  Two programs exist (chains at `0x324980` and `0x324C00`); only `WLD3LV3` was seen using the second at start.
+- Branches see the old value of an integer register changed one instruction earlier, except after flag tests. Register
+  jumps always see the new value.
+
+## Videos
+
+`.PSS` holds MPEG-2 (640x448, 30 pictures per second, progressive) and stereo ADPCM at 22050 Hz in packets marked
+`FF 90 00 <track>`. Function `0x1DA8A0` returns the track for the chosen language: 0 English, 1 French.
+
+## Useful addresses
+
+`0x3324C0` first map to load (`GAME:MAP1`). `0x5B0ECE` language. `0x7AC174` chosen video.
+
 ## Recompiler lessons
 
 - Addresses can be completed in a branch delay slot; pointer tracking must include it.

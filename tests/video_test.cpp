@@ -1,5 +1,5 @@
 // Decodes a whole video from the disc and reports pictures, errors and speed.
-// Usage: video_test <disc image> <video path> <expected pictures> [frame out.png]
+// Usage: video_test <disc image> <video path> <expected pictures> [picture number] [out.png]
 #include "mpeg2.h"
 #include "render.h"
 #include "runtime.h"

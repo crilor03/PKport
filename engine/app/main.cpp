@@ -98,11 +98,15 @@ void quit() {
     if (g_pad) SDL_RumbleGamepad(g_pad, 0, 0, 0);
     printf("closed by the player\n");
     sound_report();
+    scene_report();
     fflush(stdout);
     SDL_HideWindow(g_window);
     _Exit(0);
 }
-void events(u64) {
+void events(u64 pictures) {
+    // One line every ten seconds: how many of the 599 possible pictures were really drawn.
+    static u64 shown = 0;
+    if (pictures % 600 == 0) { printf("pace: %llu new pictures in the last 10 seconds of game time\n", (unsigned long long)(scene_shown() - shown)); shown = scene_shown(); fflush(stdout); }
     for (SDL_Event e; SDL_PollEvent(&e);) switch (e.type) {
         case SDL_EVENT_QUIT: quit(); break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: render_resize((u32)e.window.data1, (u32)e.window.data2); break;
@@ -135,7 +139,7 @@ void failed(const char* text) {
 
 int main(int argc, char** argv) {
     // The workspace is the first folder above the program that holds the extracted game files.
-    fs::path root = argc > 1 ? fs::path(argv[1]) : fs::absolute(fs::path(argv[0])).parent_path();
+    fs::path root = argc > 1 && std::string(argv[1]) != "-" ? fs::path(argv[1]) : fs::absolute(fs::path(argv[0])).parent_path();
     const fs::path exe = "assets/extracted/files/SLUS_204.78", disc = "assets/extracted/disc/game.bin";
     while (!fs::exists(root / exe) && root.has_relative_path()) root = root.parent_path();
     if (!fs::exists(root / exe) || !fs::exists(root / disc)) { failed("The extracted game files were not found. See docs/BUILD_INSTRUCTIONS.md."); return 1; }
@@ -165,6 +169,7 @@ int main(int argc, char** argv) {
     rt_on_stop([](const char* why) { failed((std::string("The game had to stop: ") + why + "\n\nDetails are in logs/game.log.").c_str()); });
     if (!services_open_disc((root / disc).string().c_str()) || !memcard_open_folder((root / "saves/memcard1").string().c_str()) ||
         !rt_load_game((root / exe).string().c_str(), 0)) { failed("The game files could not be opened. See logs/game.log."); return 1; }
+    if (argc > 2) rt_first_map(argv[2]);        // development aid
     kernel_boot([](Ctx& c) {
         rt_dispatch(c, g_entry);
         rt_stop("the program ended", c.r[2].uw[0], 0);

@@ -1,35 +1,52 @@
 # Architecture
 
-## Implemented
+## From disc to program
 
 ```
-user's CHD -> extract_disc.py -> code_survey.py -> recompile.py -> C++ -> clang -> x64
+user's CHD -> extract_disc.py -> code_survey.py -> recompile.py     -> C++ -> clang -> x64
+                                 program images -> recompile_vu.py  -> C++ -> clang -> x64
 ```
 
 | Part | Role |
 |---|---|
 | `engine/guest/guest.h` | Register context, memory access, arithmetic with console semantics |
-| `engine/guest/kernel.cpp` | Threads (Windows fibers), semaphores, 59.94 Hz vertical blank |
-| `engine/guest/services.cpp` | Disc access, module loading, text output |
+| `engine/guest/kernel.cpp` | Threads (Windows fibers), semaphores, 59.94 Hz clock, interrupts callbacks |
+| `engine/guest/services.cpp` | Disc access, module loading, text output, calls from services into the game |
 | `engine/guest/memcard.cpp` | Memory card service backed by a Windows folder |
-| `engine/guest/pad.cpp` | Controller service: XInput now, replaceable input source for the game window |
-| `engine/guest/sound.cpp` | Stand-in for the Ubisoft sound modules: files, samples, voices and streams with real timing, no output yet |
-| `engine/guest/runtime.cpp` | Dispatch, memory views, diagnostics |
-| `engine/guest/boot_probe.cpp` | Development program that runs the start-up sequence |
+| `engine/guest/pad.cpp` | Controller service with a replaceable input source |
+| `engine/guest/sound.cpp` | Replaces the Ubisoft sound modules: files, samples, voices, streams, mixing to 48 kHz |
 | `engine/guest/overrides.txt` | Original library functions replaced by native ones |
+| `engine/gfx/frontend.cpp` | Reads the game's vertex and drawing lists, runs the translated vertex programs |
+| `engine/gfx/scene.cpp` | Turns drawing packets into textures, state and triangles |
+| `engine/gfx/render_d3d11.cpp` | Direct3D 11 renderer. Knows nothing about the console |
+| `engine/media/` | MPEG-2 decoder and video player, written for this project |
+| `engine/app/main.cpp` | The game window: SDL3 for window, input and sound output |
+| `engine/guest/boot_probe.cpp` | Development tool without a window: tests, pictures, sound recording |
 
-Rules:
+## How graphics work, and where the boundary is
+
+The game's OpenGL-style library builds lists of vertices, small vertex programs and drawing packets. Its functions
+have no names and are spread through the engine, so the port does not replace them one by one. It lets the library
+build its lists and translates the **result**:
+
+- Vertex programs (VU0/VU1 microcode) are translated to C++ ahead of time, like the rest of the code.
+- Drawing packets become Direct3D textures, blend states and triangles.
+
+This is a translation layer for the console's drawing format. It decodes the packet and register layout, and keeps a
+4 MB texture memory, because the game writes textures in one format and reads them in another. No processor is
+interpreted and no emulator code is used. Drawing happens at any resolution (`render_scale`).
+
+## Rules
 
 - Translated code is ordinary compiled C++. There is no instruction interpreter.
-- Console libraries are replaced at function level. Hardware is not modelled.
-- An unimplemented service stops with its name and caller. It never returns a made-up success silently.
-  Known exceptions: graphics device registers read as zero and ignore writes; videos are skipped with a message;
-  sound volume and reverb commands are accepted without effect.
+- An unimplemented service stops with its name and caller instead of inventing a result.
+  Exceptions, all listed in the log or here: reverb has no effect; points and lines are not drawn (seen only once, at
+  start-up); a few rarely used drawing modes print a note when met.
 - Game data keeps its original addresses, so achievement conditions can later read them directly.
+- While the game waits for the disc and nothing is audible, the clock jumps ahead. This shortens loading.
 
 ## Planned, not implemented
 
-- Native renderer behind the PS2GL API (SDL3 window; graphics API to be chosen after the VU1 study).
-- Audio mixing and output, video playback, keyboard input and button remapping.
-- `PKGame.exe` and a separate launcher exchanging settings through files in `config/` and process exit codes.
+- `PKGame.exe` and a separate launcher exchanging settings through `config/` and process exit codes.
 - Mod loading at the disc service: a file request is first resolved against enabled mods.
+- Widescreen and picture rates above 60.

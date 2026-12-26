@@ -87,6 +87,20 @@ void upload(const u8* p, u32 n) {
     if (!w) return;
     auto next = [&] { if (++g_up.x == w) { g_up.x = 0; if (++g_up.y == h) g_up.active = false; } };
     u32 i = 0;
+    if (f == C32 || f == T8) {                              // the common formats, a run of pixels at a time
+        const u32 size1 = f == C32 ? 4 : 1;
+        const Layout& l = c.l;
+        while (i + size1 <= n && g_up.active) {
+            u32 x = dx + g_up.x, y = dy + g_up.y, px = x % l.pw, run = std::min({l.pw - px, w - g_up.x, (n - i) / size1});
+            u32 page = c.base + ((y / l.ph) * c.width + x / l.pw) * 8192;
+            const u32* row = &l.at[(y % l.ph) * l.pw + px];
+            for (u32 k = 0; k < run; k++, i += size1) memcpy(g_mem + (page + row[k] * size1) % kMemory, p + i, size1);
+            for (u32 b = 0; b <= 8191; b += 8191) touch(page + b);
+            g_up.x += run - 1;
+            next();
+        }
+        return;
+    }
     while (i < n && g_up.active) {
         u32 at = c(dx + g_up.x, dy + g_up.y);
         switch (f) {
@@ -170,7 +184,7 @@ u64 texture(u64 tex0) {
     // Something changed nearby. Compare the raw bytes first: usually it is the same picture again.
     Cursor at(f, block, bw);
     u32 bx = l.pw / (l.bits == 32 ? 8 : l.bits == 8 ? 8 : 4), by = l.ph / (l.bits == 32 ? 4 : l.bits == 8 ? 4 : 8);
-    u64 raw = mix(key.first, key.second);
+    u64 raw = mix(mix((u64)w << 32 | h << 8 | f, bw), key.second); // not the address: textures move around
     for (u32 y = 0; y < h; y += by) for (u32 x = 0; x < w; x += bx) {
         u32 o = at(x, y) * l.bits / 8 % kMemory & ~255u;
         for (u32 i = 0; i < 256; i += 8) { u64 v; memcpy(&v, g_mem + o + i, 8); raw = mix(raw, v); }
@@ -508,6 +522,7 @@ void scene_trace(const char* path) {
     g_trace_index = 0;
 }
 bool scene_save(const char* png) { flush(); return render_save(shown(), 448, png); }
+u64 scene_shown() { return g_frames; }
 void scene_report() {
     printf("  shown frames %llu, draw calls %llu, triangles %llu\n", (unsigned long long)g_frames, (unsigned long long)g_draw_calls, (unsigned long long)g_triangles);
     printf("  display: mode %llx, sources %llx %llx, areas %llx %llx\n", (unsigned long long)g_display[0], (unsigned long long)g_display[7],

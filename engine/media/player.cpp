@@ -56,12 +56,13 @@ void hle_play_video(Ctx& c) {
     u32 name = c.r[4].uw[0];
     if (!name) name = rd<u32>(rd<u32>(0x7ac16c) + rd<u8>(0x7ac174) * 8 + 4);
     std::string file = "\\" + rt_guest_string(name);
-    u32 language = rd<u8>(0x7ac175), lba = 0, size = 0;
+    // The game's own function turns the chosen language into a sound track number.
+    rt_dispatch(c, 0x1da8a0);
+    u32 track = c.r[2].uw[0], lba = 0, size = 0;
     c.r[2].sd[0] = 0;
     if (!g_enabled) { printf("video: '%s' skipped on request\n", file.c_str()); return; }
     if (!services_find_file(file, lba, size)) { printf("video: '%s' not found\n", file.c_str()); return; }
-    // Story videos have tracks 0, 1, 3 and 4: number 2 only describes them.
-    Demuxer demux(lba, size, language < 2 ? language : language + 1);
+    Demuxer demux(lba, size, track);
     Mpeg2 v;
     std::vector<u32> rgba;
     double start = kernel_seconds();
@@ -77,7 +78,7 @@ void hle_play_video(Ctx& c) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             PadState s;
             pad_read(s);
-            bool press = s.buttons & (PadStart | PadCross);
+            bool press = s.buttons & (PadStart | PadCross | PadCircle | PadSquare | PadTriangle);
             if (!press) released = true;
             else if (released) { skipped = true; break; }
         }
@@ -88,5 +89,5 @@ void hle_play_video(Ctx& c) {
     }
     sound_video(nullptr, 0);
     scene_hold(false);
-    printf("video: '%s' language %u, %u pictures, %u late, %u errors%s\n", file.c_str(), language, shown, late, v.errors, skipped ? ", stopped by the player" : "");
+    printf("video: '%s' track %u, %u pictures, %u late, %u errors%s\n", file.c_str(), track, shown, late, v.errors, skipped ? ", stopped by the player" : "");
 }

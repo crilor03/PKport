@@ -71,7 +71,6 @@ struct Unit {
     std::vector<u8> pending;        // bytes of an incomplete command
     u64 hash = 0;
     const VuEntry* cached = nullptr;
-    u32 cached_entry = ~0u;
     Unit(u32 bytes) : mem(bytes), micro(bytes) {
         vu.mem = mem.data();
         vu.mask = bytes / 16 - 1;
@@ -92,9 +91,8 @@ u64 fnv(const u8* p, size_t n) {
 
 // Programs are recognised by the code they start in, so one upload can hold several.
 const VuEntry* find(Unit& u, u32 entry) {
-    if (!u.dirty && u.cached_entry == entry) return u.cached;
+    if (!u.dirty && u.cached && entry >= u.cached->first && entry < u.cached->first + u.cached->count) return u.cached;
     u.dirty = false;
-    u.cached_entry = entry;
     u.cached = nullptr;
     for (u32 i = 0; i < g_vu_program_count; i++) {
         const VuEntry& e = g_vu_programs[i];

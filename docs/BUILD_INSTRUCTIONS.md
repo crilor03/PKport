@@ -26,30 +26,26 @@ Translate and build (create `assets\extracted\analysis` first if it is missing):
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\scripts\build.ps1 -Translate
 ```
 
-Run the boot probe (memory card folder, then the time limit in seconds):
+The vertex programs must be captured once from the running game. Create `temp\vu` and `assets\extracted\programs`, set
+`PK_DUMP_PROGRAMS=temp/vu`, run `boot_probe` for the maps `MAP1`, `WLD1LV1` and `WLD3LV3`, copy the files from
+`temp\vu` to `assets\extracted\programs` and translate again. The program names any that are missing.
+
+Play:
 
 ```powershell
-build\dev\boot_probe.exe assets\extracted\files\SLUS_204.78 assets\extracted\disc\game.bin saves\memcard1 10
+build\dev\pk_game_dev.exe
 ```
 
-Run the tests:
+Run every test, about two minutes:
 
 ```powershell
-build\dev\guest_math_test.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run_all.ps1
 ```
 
-The optional last argument of `boot_probe` presses buttons at given frames, for example `start@60,cross@600`.
+`boot_probe <executable> <disc> <card folder> [seconds] [buttons] [map]` runs without a window. Environment variables:
+`PK_SHOTS` (picture numbers to save), `PK_SHOT_DIR`, `PK_WAV` (raw 48 kHz sound), `PK_VIDEOS`, `PK_SPEED`, `PK_TRACE`
+(draw list of one picture) and `PK_PROFILE` (from,to in seconds).
 
-Start-up test, about 20 seconds:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\boot_test.ps1
-```
-
-The second argument must be a new or empty folder:
-
-```powershell
-build\dev\service_test.exe assets\extracted\files\SLUS_204.78 temp\card_test
-```
-
+SDL 3.4.22 (`SDL3-devel-3.4.22-mingw.zip`, SHA-256 `18ae5d4d6fd5ee3d2f1b1333d317f849a3e0ac4dc1c607e2d8adc20a652ad24f`,
+zlib licence) goes in `third_party\sdl3`.
 `build\generated` is derived from the game. Never distribute or commit it, or binaries built from it.

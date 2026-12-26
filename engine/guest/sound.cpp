@@ -390,7 +390,7 @@ void sound_advance(double dt) {
     static double owed = 0;
     owed += std::min(dt, 0.1) * 48000;
     u32 frames = (u32)owed;
-    if (frames < 48) return;                    // work in steps of at least a millisecond
+    if (frames < 192) return;                   // work in steps of at least four milliseconds
     owed -= frames;
     static std::vector<float> out;
     static std::vector<s16> pcm;
@@ -401,8 +401,10 @@ void sound_advance(double dt) {
         if (s.pcm.size() < 4) v.ended = true; else mix(v, s, out);
         if (v.ended) voice_ended(v.token);
     }
-    auto now = g_streams;                       // callbacks may add or remove streams
-    for (auto& [id, s] : now) {
+    static std::vector<std::shared_ptr<Stream>> now; // callbacks may add or remove streams
+    now.clear();
+    for (auto& [id, s] : g_streams) now.push_back(s);
+    for (auto& s : now) {
         if (s->playing && !s->paused) {
             float k = g_core[g_stream_core] * g_user_music;
             s->queue.mix(out, s->format.rate / 48000.0, s->gain.l * k, s->gain.r * k);

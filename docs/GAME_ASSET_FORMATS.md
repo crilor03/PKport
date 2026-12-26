@@ -17,7 +17,7 @@ A memory image fixed up with the `.PTR` table. Bytes 4-7 of a level hold the che
 ## `.TBF` textures (not decoded)
 
 Starts with `72 FC B9 0A`, then `u32 0x32`, then dimensions-like fields and what looks like a 256-entry RGBA
-palette with alpha in the range 0-0x80.
+palette with alpha in the range 0-0x80. The game loads these itself, so the port does not need to parse them.
 
 ## `.SCR` screens (inferred from size and Raymap)
 
@@ -25,7 +25,7 @@ Raw 24-bit RGB, no header: 786,432 bytes is 512x512, 196,608 bytes is 256x256. N
 
 ## `.PSS` videos
 
-MPEG program streams (start code `000001BA`).
+MPEG program streams. See the reverse engineering notes.
 
 ## `.HST`, `.HOS`, `.HXD`, `.BNH`, `.NDX`
 

@@ -5,6 +5,7 @@
 #include "runtime.h"
 
 #include <cstdio>
+#include <emmintrin.h>
 
 template <class... T> inline void vu_wait(u32& c, T... t) { ((c = t > c ? t : c), ...); }
 inline float vu_bits(u32 u) { F32 f; f.u = u; return f.f; }
@@ -34,13 +35,10 @@ inline u32 vu_clip(const V128& v, float w) {
 }
 inline void vu_push_clip(VuState& s, u32 c, u32 k) { vu_push(s, c, {c + 4, 0, 0, k, true}); }
 inline void vu_push_mac(VuState& s, u32 c, const V128& v, u32 mask) {
-    u32 mac = 0;
-    for (u32 i = 0; i < 4; i++) {
-        u32 b = 8 >> i;
-        if (!(mask & b)) continue;
-        if ((v.u[i] & 0x7f800000u) == 0) mac |= b;
-        if (v.u[i] >> 31) mac |= b << 4;
-    }
+    static const u8 reverse[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
+    __m128i x = _mm_load_si128((const __m128i*)&v), e = _mm_and_si128(x, _mm_set1_epi32(0x7f800000));
+    u32 zero = reverse[_mm_movemask_ps(_mm_castsi128_ps(_mm_cmpeq_epi32(e, _mm_setzero_si128())))] & mask;
+    u32 sign = reverse[_mm_movemask_ps(_mm_castsi128_ps(x))] & mask, mac = zero | sign << 4;
     vu_push(s, c, {c + 4, mac, (mac & 15 ? 1u : 0u) | (mac & 0xf0 ? 2u : 0u), 0, false});
 }
 inline void vu_begin(VuState& s) { memset(s.ready, 0, sizeof s.ready); s.vi_old_reg = 0; }

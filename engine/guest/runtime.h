@@ -12,6 +12,7 @@ u32 rt_timer0_period();                          // compare value, or 0 while th
 void rt_check_time();
 void rt_on_stop(void (*fn)(const char* why));
 bool rt_load_game(const char* executable, int seconds); // maps the game image and starts the clock
+bool rt_first_map(const std::string& name);      // development aid: start in this map instead of the menu
 std::string rt_guest_string(u32 a, size_t limit = 512);
 
 void kernel_boot(void (*body)(Ctx&));

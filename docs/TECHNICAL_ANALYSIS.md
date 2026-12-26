@@ -62,24 +62,19 @@ Levels: `WLD1LV1-4`, `WLD2LV1-3`, `WLD3LV1-3`, `WLD4LV1`, `BOSS6`, `ZONMAP`, `MA
 
 ## Feasibility result
 
-`tools/scripts/recompile.py` translates all reachable code to C++ with no untranslated instruction. It compiles to
-x64 in about 25 seconds. `boot_probe` then runs the original start-up code with no CPU interpreter or emulator:
-thread and semaphore creation, PS2GL initialisation, module loading, CPA engine initialisation, and save system
-set-up including reading the three save icons from disc (`Init SVG ok`). It then initialises the
-sound engine and pad, shows the title loop, loads `FIX` and the menu map `MAP1` (70 textures, 90 sound samples) and
-keeps running. The checksum the game computes for `FIX` equals the one stored in the level files. **Nothing is drawn or heard, and the game is not playable.**
+Proven. All reachable code and the three vertex programs translate with no unknown instruction. The program starts,
+shows the videos and menus, creates and loads saves, and runs every one of the 15 maps with picture, sound and input.
 
-## Main obstacles
+## Main obstacles left
 
-1. **Graphics.** Device registers are currently ignored. PS2GL must be replaced at its API, including the vertex
-   processing done by VU1 microprograms. This is the largest risk.
-2. **Sound.** The protocol is implemented silently. Mixing, reverb and output remain.
-3. **Floating point.** Console rounding and range are approximated. Small differences could affect physics.
-4. **High frame rates.** Logic is tied to the 59.94 Hz field rate; faster output needs interpolation.
-5. **Video.** Needs a native MPEG-2 decoder with a suitable licence.
-
+1. **Completeness.** Only the first minutes of play were tried. Rare code paths may still stop the program.
+2. **Floating point.** Console rounding and range are approximated. No difference was noticed, none was measured.
+3. **High picture rates and widescreen.** Logic is tied to 60 steps per second and to a 4:3 camera.
+4. **Reverb** is not reproduced.
 ## Uncertainty
 
+- The density of the snow storm in the first level could not be compared with the original: the demo video on the disc
+  does not show that level. Everything the demo shows looks the same.
 - Library function names are inferred from strings and structure; no symbols exist.
 - Raymap covers the GameCube release and Rayman 3 on PS2, not this exact release.
 - RetroAchievements support for this disc's hash is **not checked**: the site refused automated access.

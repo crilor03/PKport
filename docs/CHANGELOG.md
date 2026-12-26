@@ -11,3 +11,6 @@
 - Videos are skipped until a decoder exists.
 - Start-up now reaches the menu map: `FIX` and `MAP1` load and the menu reacts to the pad, without a picture.
 - Added `tests/boot_test.ps1`.
+- Added the vertex program translator, the Direct3D 11 renderer, sound mixing, the MPEG-2 video player and the game
+  window with keyboard and controller. All 15 maps run. The game can be played from the menu.
+- Loading waits less: the clock skips ahead while the disc is read in silence.

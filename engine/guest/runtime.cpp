@@ -137,3 +137,11 @@ bool rt_load_game(const char* executable, int seconds) {
     g_start = std::chrono::steady_clock::now();
     return true;
 }
+
+bool rt_first_map(const std::string& name) {    // edits the first entry of the game's own map list
+    std::string map = "GAME:" + name;
+    if (map.size() > 29) return false;
+    memset(g_ram + 0x3324c0, 0, 30);
+    memcpy(g_ram + 0x3324c0, map.data(), map.size());
+    return true;
+}
