@@ -57,7 +57,7 @@ target_include_directories(pk_runtime PUBLIC engine/gfx engine/media)
 target_link_libraries(pk_runtime PUBLIC pk_game pk_core d3d11 dxgi d3dcompiler dxguid winmm)
 target_compile_options(pk_runtime PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)
 
-foreach(program boot_probe service_test video_test)
+foreach(program boot_probe service_test video_test drawing_test)
   if(program STREQUAL "boot_probe")
     add_executable(boot_probe engine/guest/boot_probe.cpp)
   else()

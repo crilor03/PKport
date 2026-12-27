@@ -70,7 +70,7 @@ $p3 = Start-Launcher $launcher $g 'settings' @(
     'click nav:achievements', 'see LOG IN', 'blocked ra:login', "shot $dir/achievements.png",
     'click nav:settings', 'blocked settings:apply', 'click set0:fullscreen>', 'see Full screen, borderless', 'blocked set0:size>', 'click set0:frame_rate>', 'click set0:vsync', "shot $dir/settings.png",
     'click nav:home', 'see Keep the changes?', 'click dialog2', 'see SETTINGS', 'quit no', 'click dialog2', 'click settings:apply', 'see Settings saved.',
-    'click tab:1', 'click set1:texture_filter>', "shot $dir/graphics.png", 'click tab:2', 'at set2:volume_music 0.5', 'see 50%', 'click set2:audio_device>', "shot $dir/sound.png",
+    'click tab:1', 'click set1:texture_filter>', 'click set1:tv_softness', "shot $dir/graphics.png", 'click tab:2', 'at set2:volume_music 0.5', 'see 50%', 'click set2:audio_device>', "shot $dir/sound.png",
     'click tab:3', 'click set3:key_cross', "shot $dir/press.png", 'key F', 'see changed places', "shot $dir/keys.png", 'click set3:key_l1', 'key Escape', 'click tab:4', 'click set4:mouse_invert', 'click set4:mouse_right>', "shot $dir/mouse.png", 'click tab:5', 'see 15%', 'click set5:pad_cross', 'pad b', 'click set5:rumble', "shot $dir/controller.png",
     'click settings:apply', 'click set5:rumble', 'click settings:cancel', 'blocked settings:cancel',
     'click tab:6', 'click set6:language>', 'see IMPOSTAZIONI', 'click settings:apply', "shot $dir/generale.png",
@@ -95,7 +95,7 @@ $chd = (Get-ChildItem $root -Filter *.chd | Select-Object -First 1).FullName
 [IO.File]::WriteAllText("$root\$dir\wrong.chd", 'this is not a disc', $u)
 $steps = @('see INSTALL THE GAME', 'blocked play', "shot $dir/install.png", "disc $dir/wrong.chd", 'wait is damaged or is not a CHD file', 'click dialog0', "disc $chd", 'pause 2500', "shot $dir/installing.png", 'wait The game is ready.', 'wait Preparing the pictures', 'wait pictures made: 14', "shot $dir/ready.png")
 $other = [bool](Get-Process PKGame, pk_game_dev -ErrorAction SilentlyContinue)
-if (-not $NoGame -and -not $other) { $steps += @('click nav:settings', 'click set0:size>', 'click tab:1', 'click set1:texture_filter>', 'click tab:2', 'click set2:audio_device>', 'click settings:apply',
+if (-not $NoGame -and -not $other) { $steps += @('click nav:settings', 'click set0:size>', 'click tab:1', 'click set1:texture_filter>', 'click set1:tv_softness', 'click tab:2', 'click set2:audio_device>', 'click settings:apply',
     'click nav:saves', 'click saves:new', 'click dialog0', 'click saves:new', 'click dialog0', 'click card:use', "mod $dir/blue-ring.zip", 'wait is installed', 'click nav:mods', 'click mod:blue-ring:on', 'click play', 'wait RUNNING', "shot $dir/running.png", 'blocked play', 'close', 'wait Welcome back.', 'see PLAY') }
 $before = Get-Item $chd
 $p6 = Start-Launcher $launcher $i 'install' $steps
@@ -115,7 +115,7 @@ foreach ($name in 'mods', 'saves', 'settings', 'alone', 'ends', 'install') {
 $list = (Get-Content "$m\config\mods.json" -Raw | ConvertFrom-Json).mods
 Check 'order, switches and options of the mods are kept' ((($list | ForEach-Object { $_.id }) -join ',') -eq 'blue-ring,big-pack' -and $list[0].enabled -and $list[1].enabled -and $list[0].options.tone -eq 'dark' -and -not (Test-Path "$m\mods\add-on"))
 $ini = Get-Content "$g\config\game.ini" -Raw
-Check 'settings are written' (@('fullscreen = 1', 'frame_rate = 60', 'vsync = 0', 'texture_filter = sharp', 'volume_music = 0.5', 'key_cross = F', 'key_square = Space', 'pad_cross = b', 'pad_circle = a', 'rumble = 0', 'mouse_invert = 1', 'mouse_right = l2', 'language = it') | Where-Object { $ini -notmatch "(?m)^$([regex]::Escape($_))\s*$" }).Count.Equals(0)
+Check 'settings are written' (@('fullscreen = 1', 'frame_rate = 60', 'vsync = 0', 'texture_filter = sharp', 'tv_softness = 1', 'volume_music = 0.5', 'key_cross = F', 'key_square = Space', 'pad_cross = b', 'pad_circle = a', 'rumble = 0', 'mouse_invert = 1', 'mouse_right = l2', 'language = it') | Where-Object { $ini -notmatch "(?m)^$([regex]::Escape($_))\s*$" }).Count.Equals(0)
 if ($Sample) { Check 'the deleted card has a backup and the first one is still there' ((Test-Path "$s\saves\backups\memcard2\*\BASLUS-20478pksave") -and (Test-Path "$s\saves\memcard1\BASLUS-20478pksave")) }
 $same = (Get-FileHash "$i\assets\extracted\disc\game.bin").Hash -eq (Get-FileHash assets\extracted\disc\game.bin).Hash
 Check 'the installed data is the same as in the project' $same
@@ -123,7 +123,7 @@ if (-not $NoGame -and -not $other) {
     $log = Get-Content "$i\logs\game.log" -Raw -Encoding utf8
     $want = Get-Content "$i\config\game.ini" -Encoding utf8
     $value = { param($k) ($want | Where-Object { $_ -like "$k = *" }) -replace '^[^=]*= ', '' }
-    Check 'the game uses the window, sound device, card and mod chosen in the launcher' ($log.Contains("window $(& $value 'window_width')x$(& $value 'window_height')") -and (& $value 'window_height') -ne '720' -and (& $value 'texture_filter') -eq 'sharp' -and
+    Check 'the game uses the window, sound device, card and mod chosen in the launcher' ($log.Contains("window $(& $value 'window_width')x$(& $value 'window_height')") -and (& $value 'window_height') -ne '720' -and (& $value 'texture_filter') -eq 'sharp' -and $log.Contains('wanted, lines mixed') -and
         (& $value 'audio_device') -ne 'auto' -and $log.Contains("sound: device $(& $value 'audio_device')") -and (& $value 'save_card') -eq 'memcard2' -and $log.Contains("save: card '$(& $value 'save_card')'") -and $log.Contains("mod: 'blue-ring' 1.0 is on"))
 }
 $now = Get-Item $chd

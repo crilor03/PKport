@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15 - 2026-12-27
+
+Closer to the console:
+
+- Sound: the chip's own curve between samples, its whole-number decoding, its steps of pitch, its number of voices, and mono as the
+  original module mixes it. The treble is a little softer than before, as on the console.
+- Points and lines are drawn.
+- New setting, Television softness: each line mixed with the next, as the console does. Off by default.
+- Corrected documentation: the game does not use reverb, so none was missing; rounding of numbers already followed the console.
+
 ## 0.14 - 2026-12-27
 
 - Mouse aiming while R1 is held, buttons for the mouse, choice of the controller.

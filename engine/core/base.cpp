@@ -296,6 +296,7 @@ const std::vector<SettingInfo>& Settings::all() {
         {"vsync", "1", ""},
         {"render_scale", "auto", "auto matches the window; or 0.5 to 8 times the console's 640x448 (above the window's size it smooths edges)"},
         {"texture_filter", "original", "original, sharp (clearer at a distance and at an angle) or pixel"},
+        {"tv_softness", "0", "1 mixes each line with the next one, as the console does for televisions"},
         {"window_width", "1280", ""}, {"window_height", "720", ""},
         {"fullscreen", "0", "1 fills the screen without a border"},
         {"monitor", "0", "0 is the main screen, then 1, 2..."},

@@ -2,10 +2,12 @@
 //
 // Files are read from the disc, sample data is requested from the game at the
 // rate it is consumed, and voices end when their data ends. Everything is mixed
-// to 48 kHz stereo. Reverb is not reproduced. Message layouts come from the
-// modules on the disc.
+// to 48 kHz stereo, with the sound chip's own decoding and interpolation (voice.h).
+// The game never uses the chip's reverb: no place in its program sends commands 7 and 8.
+// Message layouts come from the modules on the disc.
 #include "mod_layer.h"
 #include "runtime.h"
+#include "voice.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,36 +46,34 @@ struct Buffer {
 };
 
 // --- sound data --------------------------------------------------------------
-struct History { double a = 0, b = 0; };
-void decode_block(const u8* p, History& h, s16* out) {      // 16 bytes hold 28 samples
-    static const double f0[5] = {0, 60 / 64.0, 115 / 64.0, 98 / 64.0, 122 / 64.0}, f1[5] = {0, 0, -52 / 64.0, -55 / 64.0, -60 / 64.0};
-    int shift = p[0] & 15, filter = std::min(p[0] >> 4, 4);
-    for (int i = 0; i < 28; i++) {
-        int n = p[2 + i / 2] >> (i & 1) * 4 & 15;
-        double v = (double)((s16)(n << 12) >> shift) + h.a * f0[filter] + h.b * f1[filter];
-        h.b = h.a; h.a = v;
-        out[i] = (s16)std::clamp(v, -32768.0, 32767.0);
-    }
-}
 float g_core[2] = {1, 1}, g_user_master = 1, g_user_music = 1, g_user_effects = 1;
 bool g_mono;
 u32 g_stream_core;
 void (*g_sink)(const s16*, u32);
 struct Gain { float l = 1, r = 1; };
-Gain gain(u32 at) { return {rd<s16>(at) / 16383.0f, rd<s16>(at + 2) / 16383.0f}; }
+Gain gain(u32 at) { return {rd<s16>(at) / 16384.0f, rd<s16>(at + 2) / 16384.0f}; }
+
+// In mono the module gives both sides the mean of the two volumes; a stereo sound is two voices, so its halves add up.
+void add_sound(std::vector<float>& out, size_t i, s32 l, s32 r, Gain g, u32 channels) {
+    if (g_mono) {
+        const float both = (float)(channels == 2 ? l + r : l) * (g.l + g.r) / 2;
+        out[i * 2] += both; out[i * 2 + 1] += both;
+    } else { out[i * 2] += (float)l * g.l; out[i * 2 + 1] += (float)r * g.r; }
+}
 
 struct Queue {                                              // stereo sound waiting to be heard
     std::vector<s16> pcm;
     double at = 0;
     void add(s16 l, s16 r) { pcm.push_back(l); pcm.push_back(r); }
-    void mix(std::vector<float>& out, double step, float l, float r) {
+    // voice: played by a voice of the chip; otherwise already at 48 kHz.
+    void mix(std::vector<float>& out, double step, Gain g, bool voice, u32 channels) {
         size_t have = pcm.size() / 2;
         for (size_t i = 0; i < out.size() / 2; i++, at += step) {
             size_t k = (size_t)at;
-            if (k + 1 >= have) break;
-            float f = (float)(at - (double)k);
-            out[i * 2] += (pcm[k * 2] * (1 - f) + pcm[k * 2 + 2] * f) * l;
-            out[i * 2 + 1] += (pcm[k * 2 + 1] * (1 - f) + pcm[k * 2 + 3] * f) * r;
+            if (k + (voice ? 3 : 0) >= have) break;
+            const s16* p = &pcm[k * 2];
+            if (voice) add_sound(out, i, voice_between(p[0], p[2], p[4], p[6], at - (double)k), voice_between(p[1], p[3], p[5], p[7], at - (double)k), g, channels);
+            else add_sound(out, i, p[0], p[1], g, channels);
         }
         size_t used = std::min((size_t)at, have ? have - 1 : 0);
         if (used > 8192) { pcm.erase(pcm.begin(), pcm.begin() + (long long)used * 2); at -= (double)used; }
@@ -118,9 +118,10 @@ struct Sample {
     std::vector<u8> data;
     std::vector<s16> pcm;                       // stereo
 };
-struct Voice { u32 sample = 0, token = 0; double at = 0, pitch = 1; bool paused = false, ended = false; Gain gain; u32 core = 0; };
+struct Voice { u32 sample = 0, token = 0; double at = 0; u32 pitch = 0x1000; bool paused = false, ended = false, again = false; Gain gain; u32 core = 0; };
 std::map<u32, std::shared_ptr<Sample>> g_samples;
 std::map<u32, Voice> g_voices;
+u32 g_most_voices, g_refused;
 
 void measure(Sample& s) {
     // Channels are interleaved in blocks; the flags of the first one decide.
@@ -163,6 +164,7 @@ struct Stream {
     bool raw = false, playing = false, paused = false, pending = false, last = false;
     u32 token = 0, channel = 0, units = 0, serial = 0, requests = 0;
     double chunk = 0, buffered = 0, clock = 0;  // all in seconds
+    double step = 1;                            // samples per sample of the output
     std::shared_ptr<Buffer> buf;
     Queue queue;
     History history[2];
@@ -218,11 +220,13 @@ u32 play(u32 token, u32 handle) {
     if (s->raw) {
         s->units = g_raw_block;
         s->chunk = g_raw_block / 48000.0;
+        s->step = 1;
     } else {
         // Buffer sizes follow the module: 8 KB scaled by the playback ratio.
         u32 pitch = std::max(1u, s->format.rate * 4096 / 48000), ratio = std::max(1u, 0xeb4 / pitch);
         s->units = 8192 / ratio / 16;
-        s->chunk = s->units * 28.0 / s->format.rate;
+        s->step = 0xeb4 / ratio / 4096.0;           // the chip's steps are 1/4096
+        s->chunk = s->units * 28.0 / (s->step * 48000);
     }
     s->serial++;
     s->token = token;
@@ -327,8 +331,13 @@ bool sound_command(u32 fno, u32 m, u32& out) {
     case 0x26: return true;                     // the loop is also marked in the data
     case 0x30: {
         auto it = g_samples.find(a);
-        if (it == g_samples.end() || g_voices.size() >= 48) { out = 0; return true; }
-        g_voices[g_next] = {a, b, 0, rd<u16>(m + 16) / 4096.0, false, false, gain(m + 12), d & 1};
+        if (it == g_samples.end()) { out = 0; return true; }
+        // Of the 24 voices of a core the module keeps one for itself on the first, and six for streams on the second.
+        u32 busy = it->second->format.channels;
+        for (auto& [id, v] : g_voices) if (!v.ended && v.core == (d & 1)) if (auto k = g_samples.find(v.sample); k != g_samples.end()) busy += k->second->format.channels;
+        g_most_voices = std::max(g_most_voices, busy);
+        if (busy > (d & 1 ? 18u : 23u)) { g_refused++; out = 0; return true; }
+        g_voices[g_next] = {a, b, 0, rd<u16>(m + 16), false, false, false, gain(m + 12), d & 1};
         out = g_next++;
         return true;
     }
@@ -336,7 +345,7 @@ bool sound_command(u32 fno, u32 m, u32& out) {
     case 0x32: case 0x33: if (auto it = g_voices.find(a); it != g_voices.end()) it->second.paused = fno == 0x32; return true;
     case 0x35: case 0x37:
         if (auto it = g_voices.find(b); it != g_voices.end()) {
-            it->second.pitch = rd<u16>(m + (fno == 0x35 ? 12 : 8)) / 4096.0;
+            it->second.pitch = rd<u16>(m + (fno == 0x35 ? 12 : 8));
             if (fno == 0x35) it->second.gain = gain(m + 8);
         }
         return true;
@@ -404,17 +413,30 @@ void sound_set_output(void (*sink)(const s16*, u32)) { g_sink = sink; }
 void sound_set_volume(float master, float music, float effects) { g_user_master = master; g_user_music = music; g_user_effects = effects; }
 
 static void mix(Voice& v, const Sample& s, std::vector<float>& out) {
-    double step = s.format.rate * v.pitch / 48000;
-    float k = g_core[v.core] * g_user_effects, l = v.gain.l * k, r = v.gain.r * k;
+    const double step = std::min(s.format.rate * v.pitch / 48000, 0x3fffu) / 4096.0;
+    const float k = g_core[v.core] * g_user_effects;
+    const Gain g{v.gain.l * k, v.gain.r * k};
+    const s64 end = (s64)s.frames, start = (s64)s.loop_start;
+    const bool loops = s.loops && end > start;
+    auto sample = [&](s64 n, int c) -> s32 {                // before the beginning and after the end there is silence, or the other end of the loop
+        if (loops && v.again && n < start) n += end - start;
+        if (n >= end) { if (!loops) return 0; n = start + (n - start) % (end - start); }
+        return n < 0 ? 0 : s.pcm[(size_t)n * 2 + (size_t)c];
+    };
     for (size_t i = 0; i < out.size() / 2; i++, v.at += step) {
         if (v.at >= s.frames) {
-            if (!s.loops || s.frames <= s.loop_start) { v.ended = true; return; }
+            if (!loops) { v.ended = true; return; }
             v.at = s.loop_start + std::fmod(v.at - s.loop_start, s.frames - s.loop_start);
+            v.again = true;
         }
-        size_t n = (size_t)v.at;
-        float f = (float)(v.at - (double)n);
-        out[i * 2] += (s.pcm[n * 2] * (1 - f) + s.pcm[n * 2 + 2] * f) * l;
-        out[i * 2 + 1] += (s.pcm[n * 2 + 1] * (1 - f) + s.pcm[n * 2 + 3] * f) * r;
+        const s64 n = (s64)v.at;
+        const double where = v.at - (double)n;
+        s32 x[2];
+        if (n > start && n + 2 < end) {
+            const s16* p = &s.pcm[(size_t)(n - 1) * 2];
+            for (int c = 0; c < 2; c++) x[c] = voice_between(p[c], p[2 + c], p[4 + c], p[6 + c], where);
+        } else for (int c = 0; c < 2; c++) x[c] = voice_between(sample(n - 1, c), sample(n, c), sample(n + 1, c), sample(n + 2, c), where);
+        add_sound(out, i, x[0], x[1], g, s.format.channels);
     }
 }
 void sound_advance(double dt) {
@@ -438,15 +460,14 @@ void sound_advance(double dt) {
     for (auto& s : now) {
         if (s->playing && !s->paused) {
             float k = g_core[g_stream_core] * g_user_music;
-            s->queue.mix(out, s->format.rate / 48000.0, s->gain.l * k, s->gain.r * k);
+            s->queue.mix(out, s->step, {s->gain.l * k, s->gain.r * k}, !s->raw, s->format.channels);
         }
         step_stream(s, frames / 48000.0);
     }
-    g_video.mix(out, 22050 / 48000.0, g_user_music, g_user_music);
+    g_video.mix(out, 22050 / 48000.0, {g_user_music, g_user_music}, true, 2);
     pcm.resize(out.size());
     for (u32 i = 0; i < frames; i++) {
         float l = out[i * 2] * g_user_master, r = out[i * 2 + 1] * g_user_master;
-        if (g_mono) l = r = (l + r) / 2;
         pcm[i * 2] = (s16)std::clamp(l, -32768.0f, 32767.0f);
         pcm[i * 2 + 1] = (s16)std::clamp(r, -32768.0f, 32767.0f);
     }
@@ -464,6 +485,7 @@ void sound_report() {
     printf("sound memory: %zu bytes in %zu blocks\n", used, g_blocks.size());
     for (auto& [id, s] : g_samples) { loaded += s->loaded; bytes += s->data.size(); }
     printf("sound: %zu samples, %zu loaded, %zu bytes, %zu voices\n", g_samples.size(), loaded, bytes, g_voices.size());
+    printf("sound: at most %u voices at once, %u refused\n", g_most_voices, g_refused);
     for (auto& [id, s] : g_streams)
         printf("  stream %u: %s %u ch %u Hz, %s, %.2f s, %u requests\n", id, s->raw ? "raw" : "compressed",
                s->format.channels, s->format.rate, s->playing ? "playing" : "idle", s->clock, s->requests);

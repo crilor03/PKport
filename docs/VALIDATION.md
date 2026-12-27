@@ -1,4 +1,4 @@
-# Final validation, 2026-12-27, version 0.14
+# Final validation, 2026-12-27, version 0.15
 
 "Automatic" means a test in `tests` that can be repeated. "By hand" means that only a person can settle it.
 
@@ -14,7 +14,8 @@
 | Keyboard | Yes | Key messages to the real window |
 | Mouse | Arithmetic and speeds only | `mouse_test`; turning speeds measured in the game. **Open, by hand**: the feel in the window |
 | Controller | Layout and service only | **Open, by hand**: a physical controller |
-| Sound | Measured, not listened to | **Open, by hand** |
+| Sound | Measured, not listened to | Decoding and interpolation checked by numbers (`guest_math_test`); level compared with 0.14. **Open, by hand** |
+| Points, lines, the console's mixing of lines | Yes | Pixels of a test picture (`drawing_test`) |
 | Speed | Yes | 1920x1080: 59.9 steps per second always; 60, 90, 142 and 144 pictures per second as set (`speed_test.ps1`). With another game running beside it, 144 dropped at times to about 70 to 120; the game's own speed did not change |
 | **Launcher** | | |
 | Navigation, layout of the sketch, all pages | Yes | About 230 scripted steps, pictures looked at (`launcher_test.ps1`) |
@@ -35,5 +36,5 @@
 ## Why this is a release candidate
 
 The brief asks for a final program only when the game is finished and checked. Nothing known is broken or missing, but the open lines
-above cannot be settled by a machine. So the program is called 0.14, not 1.0. It becomes 1.0 when the story has been played through and a
+above cannot be settled by a machine. So the program is called 0.15, not 1.0. It becomes 1.0 when the story has been played through and a
 real achievement has been unlocked.

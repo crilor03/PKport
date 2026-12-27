@@ -144,7 +144,11 @@ float4 emain(S i) : SV_Target {
     if (texturing == 0) return float4(step(127.5 / 255, c.rgb) * (128.0 / 255), step(0.996, c.a));
     return float4(c.r, c.g, c.r, min(c.g * (255.0 / 128), 1));
 }
-float4 spmain(S i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1); }
+float4 spmain(S i) : SV_Target {         // premul: share of the line below, at the distance pad.x, down to pad.y
+    float3 c = tex.Sample(smp, i.uv).rgb;
+    if (premul > 0) c = lerp(c, tex.Sample(smp, float2(i.uv.x, min(i.uv.y + pad.x, pad.y))).rgb, premul);
+    return float4(c, 1);
+}
 float4 opmain(S i) : SV_Target { return tex.Sample(smp, i.uv) * premul; }
 )";
 
@@ -341,7 +345,7 @@ void photograph() {
     write_png(g_photograph.c_str(), d.Width, d.Height, rgb);
     g_photograph.clear();
 }
-void show(ID3D11ShaderResourceView* view, float u, float v, float wide, bool wait) {
+void show(ID3D11ShaderResourceView* view, float u, float v, float line, float wide, bool wait) {
     if (!swap || !back) return;
     float black[4] = {0, 0, 0, 1};
     ID3D11ShaderResourceView* none[2] = {};
@@ -356,6 +360,7 @@ void show(ID3D11ShaderResourceView* view, float u, float v, float wide, bool wai
     ctx->RSSetScissorRects(1, &all);
     Constants c{};
     c.uv[0] = u; c.uv[1] = v;
+    if (g_options.blend_lines) { c.premultiply = 0.5f; c.pad[0] = line; c.pad[1] = v; }
     set_constants(c);
     ctx->IASetInputLayout(nullptr);
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
@@ -538,14 +543,14 @@ void effect(u32 id, Effect e) {
 void play(const Loaded& l, float t, bool wait) {
     std::lock_guard lock(g_gpu);
     const Frame& f = l.f;
-    if (l.image) return show(l.image.p, 1, 1, 1, wait);
+    if (l.image) return show(l.image.p, 1, 1, 1.0f / 448, 1, wait);
     choose_size(f.wide);
     if (f.still) t = 1;
     const bool moving = t < 1 || f.margin > 0;
     if (moving) set_motions(f, t);
     for (auto& s : f.steps) if (s.effect) effect(s.state.target, s.which); else if (l.vertices) draw(l, s, moving);
     auto it = g_targets.find(f.shown);
-    if (it != g_targets.end()) show(it->second.srv.p, 639.0f / it->second.width, (f.height - 1.0f) / kTargetHeight, f.wide, wait);
+    if (it != g_targets.end()) show(it->second.srv.p, 639.0f / it->second.width, (f.height - 1.0f) / kTargetHeight, 1.0f / kTargetHeight, f.wide, wait);
 }
 
 // --- pictures in between -----------------------------------------------------

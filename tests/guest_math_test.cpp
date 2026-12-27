@@ -1,5 +1,6 @@
 // Checks the arithmetic helpers against documented R5900 behaviour.
 #include "guest.h"
+#include "voice.h"
 
 #include <cstdio>
 
@@ -52,6 +53,29 @@ int main() {
     eq("qfsrv low", q.ub[0], 5); eq("qfsrv high", q.ub[15], 0x24);
     R128 e = pextlb(a, b); eq("pextlb b", e.ub[0], 0); eq("pextlb a", e.ub[1], 0x20);
     R128 p = pcpyld(a, b); eq("pcpyld", p.ud[0], b.ud[0]); eq("pcpyld hi", p.ud[1], a.ud[0]);
+
+    // The sound chip: decoding by whole numbers, and the curve between samples.
+    s16 out[28];
+    History h;
+    u8 block[16] = {0x0c, 0, 0x71, 0x8f};                   // no filter, shift 12: the numbers themselves
+    decode_block(block, h, out);
+    eq("sound: small numbers", (u64)(s64)(out[0] * 1000000 + out[1] * 10000 + out[2] * 100 + out[3]), (u64)(s64)(1 * 1000000 + 7 * 10000 - 1 * 100 - 8));
+    h = {1000, 500};
+    u8 filtered[16] = {0x2c};                               // (1000 * 115 - 500 * 52 + 32) >> 6, then the same with that result
+    decode_block(filtered, h, out);
+    eq("sound: filter", (u64)out[0], 1391); eq("sound: filter again", (u64)out[1], (1391 * 115 - 1000 * 52 + 32) >> 6);
+    h = {32767, 32767};
+    u8 loud[16] = {0x10, 0, 0x77};
+    decode_block(loud, h, out);
+    eq("sound: too loud is held", (u64)out[0], 32767);
+    u8 odd[16] = {0x0f, 0, 0x01};
+    h = {};
+    decode_block(odd, h, out);
+    eq("sound: shifts above 12 count as 9", (u64)out[0], 8);
+    int level = 1;
+    for (int i = 0; i < 256; i++) { const s32 v = voice_between(10000, 10000, 10000, 10000, i / 256.0); level &= v >= 9955 && v <= 9965; }
+    eq("sound: a steady level stays steady", (u64)level, 1);
+    eq("sound: on a sample", (u64)voice_between(0, 32767, 0, 0, 0), 22962);
     printf("%d checks, %d failures\n", g_run, g_fail);
     return g_fail != 0;
 }

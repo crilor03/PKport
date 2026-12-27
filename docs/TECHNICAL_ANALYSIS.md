@@ -68,9 +68,10 @@ shows the videos and menus, creates and loads saves, and runs every one of the 1
 ## Main obstacles left
 
 1. **Completeness.** Only the first minutes of play were tried. Rare code paths may still stop the program.
-2. **Floating point.** Console rounding and range are approximated. No difference was noticed, none was measured.
+2. **Floating point.** Rounding toward zero, no denormals, no infinities, as on the console. The last bit of some products can still differ.
 3. **High picture rates and widescreen.** Logic is tied to 60 steps per second and to a 4:3 camera.
-4. **Reverb** is not reproduced.
+4. ~~Reverb~~: the game does not use it (`REVERSE_ENGINEERING_NOTES.md`).
+
 ## Uncertainty
 
 - The density of the snow storm in the first level could not be compared with the original: the demo video on the disc

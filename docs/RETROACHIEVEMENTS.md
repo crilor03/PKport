@@ -40,7 +40,7 @@ Only `https` addresses of `retroachievements.org` are ever contacted.
 
 ## The name of this program
 
-Every request says `PK-OutOfTheShadows-PC/0.14.0 (Windows NT 10.0) rcheevos/12.5`. Until the site knows that name it may
+Every request says `PK-OutOfTheShadows-PC/0.15.0 (Windows NT 10.0) rcheevos/12.5`. Until the site knows that name it may
 add a warning called "Unknown Emulator" to the list. To have it known, the owner of the project sends the name to
 [RAdmin](https://retroachievements.org/user/RAdmin) on the site. This has not been done.
 

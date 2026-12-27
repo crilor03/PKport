@@ -15,6 +15,7 @@ user's CHD -> extract_disc.py -> code_survey.py -> recompile.py     -> C++ -> cl
 | `engine/guest/memcard.cpp` | Memory card service backed by a Windows folder |
 | `engine/guest/pad.cpp` | Controller service with a replaceable input source |
 | `engine/guest/sound.cpp` | Replaces the Ubisoft sound modules: files, samples, voices, streams, mixing to 48 kHz |
+| `engine/guest/voice.h` | The sound chip's decoding and its curve between samples |
 | `engine/guest/overrides.txt` | Original library functions replaced by native ones |
 | `engine/gfx/frontend.cpp` | Reads the game's vertex and drawing lists, runs the translated vertex programs |
 | `engine/gfx/scene.cpp` | Turns drawing packets into textures, state and triangles |
@@ -72,8 +73,8 @@ anywhere. The fast one hands over to the complete one when needed, so a missing 
 ## Rules
 - Translated code is ordinary compiled C++. There is no instruction interpreter.
 - An unimplemented service stops with its name and caller instead of inventing a result.
-  Exceptions, all listed in the log or here: reverb has no effect; points and lines are not drawn (seen only once, at
-  start-up); a few rarely used drawing modes print a note when met.
+  Exceptions: a few drawing modes are approximated and leave a note in the log when met. None was met in any of the 15 maps, nor by
+  a random player in the 13 levels.
 - Game data keeps its original addresses, so achievement conditions can later read them directly.
 - While the game waits for the disc and nothing is audible, the clock jumps ahead. This shortens loading.
 

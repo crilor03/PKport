@@ -3,7 +3,7 @@
 Unofficial, for personal use. The game's original program is translated ahead of time into a native 64-bit Windows program,
 with a Direct3D 11 renderer, its own sound, and a launcher. No emulator is used.
 
-**State: release candidate 0.14.** Everything is built and passes the automatic tests, but two things still need a person:
+**State: release candidate 0.15.** Everything is built and passes the automatic tests, but two things still need a person:
 playing the story from start to end, and a first real achievement with a real account. See `VALIDATION.md`.
 
 ## Start
@@ -43,15 +43,20 @@ The launcher changes these. They are kept in `config\game.ini`:
 | `window_width`, `window_height`, `fullscreen` | Window size, or `fullscreen = 1` (borderless) |
 | `monitor`, `audio_device`, `controller` | Screen, sound output, controller |
 | `texture_filter` | `original`, `sharp` or `pixel` |
+| `tv_softness` | `1` mixes each line with the next, as the console does for televisions |
 | `videos`, `volume_...`, `stick_dead_zone`, `rumble`, `mouse...`, `key_...`, `pad_...` | Videos, sound, controls |
 | `achievements` | `1` connects while playing, after a login in the launcher |
 | `save_card`, `dump_assets`, `language` | Card in use, copies for making mods, language of the launcher |
 
 ## Known differences from the console
 
-- The reverb of the sound engine has no effect. Points and lines are not drawn (seen only once, at start-up).
-- The original has no separate settings for shadows, effects or voices, so there are none here.
+- The console mixes each line of the picture with the next one, against the flicker of televisions. Here the picture is clear;
+  SETTINGS, GRAPHICS, Television softness brings the console's look back.
+- Wider views, higher resolution and more than 60 pictures per second are additions. With `4:3`, `render_scale = 1`,
+  `frame_rate = 60` and `tv_softness = 1` the picture is made as on the console.
 - Beyond 32:15 the picture gets bars: the engine leaves objects out further to the sides.
+
+Reverb is not a difference, although earlier versions of this page said so: the game never asks the console for it.
 
 More: `MODDING_GUIDE.md`, `SAVE_SYSTEM.md`, `RETROACHIEVEMENTS.md`, `THIRD_PARTY.md`; for developers `BUILD_INSTRUCTIONS.md`.
 

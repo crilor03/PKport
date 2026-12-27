@@ -56,12 +56,19 @@ The game opens the pad only after sound initialisation (`0x1AFC60`).
 
 | Commands | Object |
 |---|---|
-| `0x01`-`0x09` | Set-up, memory, volume, reverb, mono |
+| `0x01`-`0x09` | Set-up, memory, volume, reverb (`0x07`, `0x08`), mono |
 | `0x14`, `0x15` | Data source: create, destroy |
 | `0x20`-`0x26` | Sample: init, create, destroy, connect source, preload, loop |
 | `0x30`-`0x37` | Voice: play, stop, pause, resume, parameters, volume, pitch |
 | `0x40`-`0x48` | Compressed stream: init, create, destroy, connect, play, stop, pause, resume, volume |
 | `0x50`-`0x58` | Raw 48 kHz stream (video sound), same order |
+
+**No reverb.** Every command leaves the game through `0x317B30`, called from 37 places, each with a fixed number; `0x06`, `0x07` and
+`0x08` are not among them. The game reserves only 256 bytes per core for reverb, too few for any effect, and the sound library starts with the volume
+of the effect at zero.
+
+Voices: 24 per core; the module keeps one on core 0 and six on core 1 for streams. A random player reached 23 at once, the limit, without a sound being refused. A stereo sound takes two.
+Pitch is a whole number of 1/4096; streams use `0xEB4 / ratio`. In mono both sides get the mean of the two volumes.
 
 Compressed data is PS2 ADPCM: 16 bytes hold 28 samples; bit 0 of byte 1 ends the sound, bit 1 repeats it.
 The sound engine's clock is timer 0: 147.456 MHz / 60000, about 2.5 ticks per millisecond.
@@ -77,6 +84,9 @@ The sound engine's clock is timer 0: 147.456 MHz / 60000, about 2.5 ticks per mi
 
 ## Graphics
 
+- The video output has both read circuits on, half and half, the second one line lower (`PMODE 0x8067`): each line is mixed with the
+  next. The same in all 15 maps.
+- At start-up 189 empty packets (all zero) amount to points at the corner, before the first picture.
 - Two 640x448 pictures at pages `0x00` and `0x8C`, 16-bit depth at `0x118`, a 16-bit copy of the scene at `0x15E`.
 - Character shadow: shadow volumes are counted around grey 120, the top bit is kept, a shifted 16-bit copy moves green
   into alpha, the edge is blurred and the saved scene is multiplied by it.

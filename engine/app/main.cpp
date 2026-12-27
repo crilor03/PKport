@@ -226,8 +226,9 @@ int main(int, char**) {
     options.aspect = pk::aspect_of(g_set.get("aspect_ratio"));
     options.rate = g_set.number("frame_rate") <= 0 ? screen_rate() : limited("frame_rate", 60, 1000);
     options.vsync = g_set.on("vsync");
+    options.blend_lines = g_set.on("tv_softness");
     options.filter = g_set.get("texture_filter") == "sharp" ? TextureFilter::Sharp : g_set.get("texture_filter") == "pixel" ? TextureFilter::Pixel : TextureFilter::Original;
-    printf("picture: window %dx%d, screen %.1f Hz, %.1f pictures per second wanted\n", width, height, screen_rate(), options.rate);
+    printf("picture: window %dx%d, screen %.1f Hz, %.1f pictures per second wanted%s\n", width, height, screen_rate(), options.rate, options.blend_lines ? ", lines mixed" : "");
     if (!render_open(handle, (u32)width, (u32)height, options)) return refuse("Direct3D 11 could not be started. See logs/game.log.");
 
     SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};

@@ -50,7 +50,7 @@ $w = Start-Process "$root\dist\PK Launcher.exe" -PassThru -WindowStyle Hidden -R
 [void]$w.WaitForExit(30000)
 Check 'the launcher in dist finds the installed game' ((Get-Content "$dir\dist.log" -Tail 1) -eq '0 failures')
 $v = (Get-Item "$root\dist\PK Launcher.exe").VersionInfo
-Check "version $($v.ProductVersion), $($v.FileDescription)" ($v.ProductVersion -eq '0.14' -and (Get-Item "$root\dist\PKGame.exe").VersionInfo.FileDescription -like 'PK*')
+Check "version $($v.ProductVersion), $($v.FileDescription)" ($v.ProductVersion -eq '0.15' -and (Get-Item "$root\dist\PKGame.exe").VersionInfo.FileDescription -like 'PK*')
 Remove-Item "$p\assets\extracted\disc\game.bin" -Confirm:$false -ErrorAction SilentlyContinue       # the copy made by this test
 "$script:n checks, $script:bad failures"
 exit $script:bad

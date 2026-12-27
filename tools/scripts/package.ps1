@@ -47,7 +47,7 @@ program: it is derived from it. Keep this package for yourself and do not give i
 
 Servono Windows 10 o 11 a 64 bit, una scheda video con Direct3D 11 e circa 1,5 GB liberi.
 
-In questo pacchetto non ci sono immagini, suoni, livelli o filmati del gioco. PKGame.exe però nasce dalla traduzione
+In questo pacchetto non ci sono immagini, suoni, livelli o filmati del gioco. PKGame.exe per$([char]0xF2) nasce dalla traduzione
 del programma originale del gioco e ne deriva: tieni il pacchetto per te e non darlo ad altri.
 "@, (New-Object Text.UTF8Encoding $true))
 # Settings as they are at the start, written by the program itself.

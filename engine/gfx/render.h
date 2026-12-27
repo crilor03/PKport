@@ -65,6 +65,7 @@ struct PictureOptions {
     float aspect = 0;                       // 0 follows the window, otherwise width / height
     float rate = 60;                        // pictures per second; above 60 enables the pictures in between
     bool vsync = true;
+    bool blend_lines = false;               // each line half mixed with the next, as the console does against the flicker of televisions
 };
 bool render_open(void* window, u32 width, u32 height, const PictureOptions& options);
 void render_set_rate(float rate);           // the window moved to another screen

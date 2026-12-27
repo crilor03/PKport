@@ -421,7 +421,7 @@ Vertex finish(const Raw& r, const u8* colour) {
     return v;
 }
 void triangle(const Raw& a, const Raw& b, const Raw& c) {
-    bool smooth = prim() >> 3 & 1;
+    bool smooth = (prim() >> 3 & 1) || (prim() & 7) < 3;
     g_flat.resize((g_frame_now.vertices.size() + g_batch.size()) / 3, 1);
     g_flat.push_back(g_flat_now);
     g_batch.push_back(finish(a, smooth ? a.color : c.color));
@@ -458,7 +458,16 @@ void vertex(u32 x, u32 y, u32 z, bool draw) {
             triangle(a, d, c); triangle(d, b, c);
             break;
         }
-        case 0: case 1: case 2: note("points and lines are not drawn"); break;
+        case 0: case 1: case 2: {                           // as wide as one pixel of the console
+            Raw a = q[0], b = q[need - 1];
+            const bool across = type && std::fabs(b.x - a.x) >= std::fabs(b.y - a.y);
+            if (type && !(prim() >> 3 & 1)) memcpy(a.color, b.color, 4);
+            if (!type) b.x += 1;                            // a point is a line one pixel long
+            Raw a2 = a, b2 = b;
+            if (across || !type) { a2.y += 1; b2.y += 1; } else { a2.x += 1; b2.x += 1; }
+            triangle(a, b, a2); triangle(b, b2, a2);
+            break;
+        }
     }
     if (type == 4) { q[0] = q[1]; q[1] = q[2]; g_queued = 2; }
     else if (type == 5) { q[1] = q[2]; g_queued = 2; }
