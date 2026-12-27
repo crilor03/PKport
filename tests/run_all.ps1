@@ -22,10 +22,12 @@ $jobs['levels'] | Wait-Process -Timeout 200
 Add-Job1 'picture' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\picture_test.ps1')
 $jobs['picture'] | Wait-Process -Timeout 200
 $jobs['pc_side'] | Wait-Process -Timeout 200
+Add-Job1 'achievements' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\ra_test.ps1')
 Add-Job1 'mods' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\mods_test.ps1')
 $jobs['mods'] | Wait-Process -Timeout 120
 Add-Job1 'repeat' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\repeat_test.ps1')
 $jobs['repeat'] | Wait-Process -Timeout 90
+$jobs['achievements'] | Wait-Process -Timeout 150
 $jobs['playthrough'] | Wait-Process -Timeout 600
 $failed = 0
 foreach ($n in $jobs.Keys) {

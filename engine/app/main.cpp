@@ -2,6 +2,7 @@
 #include "core.h"
 #include "frontend.h"
 #include "mod_layer.h"
+#include "popups.h"
 #include "render.h"
 #include "runtime.h"
 #include "scene.h"
@@ -21,6 +22,7 @@ SDL_AudioStream* g_audio;
 SDL_Gamepad* g_pad;
 pk::Settings g_set;
 fs::path g_root;
+pk::ra::Session* g_achievements;
 std::map<std::string, SDL_Scancode> g_keys;      // console button or direction -> key
 struct PadInput { SDL_GamepadButton button = SDL_GAMEPAD_BUTTON_INVALID; SDL_GamepadAxis trigger = SDL_GAMEPAD_AXIS_INVALID; };
 std::map<std::string, PadInput> g_pad_map;
@@ -90,17 +92,19 @@ float screen_rate() {
 void quit() {
     if (g_pad) SDL_RumbleGamepad(g_pad, 0, 0, 0);
     printf("closed by the player\n");
+    SDL_HideWindow(g_window);
+    if (g_achievements) g_achievements->finish(4);
     mods_report();
     pk::write_status(g_root, {"closed", "", ""});
     sound_report();
     scene_report();
     fflush(stdout);
-    SDL_HideWindow(g_window);
     _Exit(0);
 }
 void events(u64 pictures) {
     static bool told = false;                       // the launcher waits for the first picture
     if (!told && render_shown() > 0) { told = true; pk::write_status(g_root, {"running", "", ""}); }
+    if (g_achievements) g_achievements->frame();
     // One line every ten seconds: how many of the 599 possible pictures were really drawn.
     static u64 shown = 0;
     if (pictures % 600 == 0) {
@@ -217,6 +221,19 @@ int main(int argc, char** argv) {
     });
     mods_open(g_root, g_set.on("dump_assets"));
 
+    if (g_set.on("achievements")) {
+        popups_open(g_root, pk::italian(g_set.get("language")));
+        // The library's list of PlayStation 2 memory: 32 MB as the game sees them, then the scratchpad.
+        g_achievements = new pk::ra::Session(g_root, [](uint32_t a, uint8_t* out, uint32_t n) -> uint32_t {
+            if (a < RAM_SIZE) { n = std::min(n, RAM_SIZE - a); memcpy(out, g_ram + a, n); return n; }
+            const uint32_t s = a - 0x02000000;
+            if (s >= 0x4000 || n > 0x4000 - s) return 0;
+            const u8* p = rt_slow_ptr(0x70000000 + s, n);
+            if (p) memcpy(out, p, n);
+            return p ? n : 0;
+        }, popups_add);
+    } else pk::ra::write_state(g_root, {"off", "", 0, 0});
+
     std::string card = g_set.get("save_card"), message;
     for (char c : card) if (!isalnum((unsigned char)c) && c != '-' && c != '_') { card = "memcard1"; break; }
     pk::Saves saves(g_root);
@@ -224,7 +241,7 @@ int main(int argc, char** argv) {
     printf("save: card '%s'\n", card.c_str());
     if (!services_open_disc((g_root / disc).c_str()) || !memcard_open_folder((g_root / "saves" / card).c_str()) || !rt_load_game((g_root / exe).c_str(), 0))
         return refuse("The game files could not be opened. See logs/game.log.");
-    if (argc > 2) rt_first_map(argv[2]);        // development aid
+    if (const char* map = argc > 2 ? argv[2] : getenv("PK_FIRST_MAP")) rt_first_map(map);        // development aid
     kernel_boot([](Ctx& c) {
         rt_dispatch(c, g_entry);
         rt_stop("the program ended", c.r[2].uw[0], 0);

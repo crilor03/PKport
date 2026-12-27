@@ -103,6 +103,10 @@ int run_hidden(const std::vector<std::string>& command, const fs::path& folder, 
     return (int)code;
 }
 
+bool italian(const std::string& l) {
+    return l == "it" || (l != "en" && (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ITALIAN || PRIMARYLANGID(GetUserDefaultLangID()) == LANG_ITALIAN));
+}
+
 fs::path find_root(const fs::path& program) {
     std::error_code e;
     fs::path at = fs::absolute(program, e).parent_path();
@@ -278,6 +282,7 @@ const std::vector<SettingInfo>& Settings::all() {
         {"stick_dead_zone", "0.15", ""}, {"rumble", "1", ""},
         {"save_card", "memcard1", "folder under saves used as the memory card"},
         {"dump_assets", "0", "1 writes textures and sounds to cache/dump while playing, for making mods"},
+        {"achievements", "1", "1 connects to RetroAchievements while playing, if you have logged in from the launcher"},
         {"language", "auto", "language of the launcher: auto, en or it (the game asks for its own)"},
         {"key_up", "Up", "keys"}, {"key_down", "Down", ""}, {"key_left", "Left", ""}, {"key_right", "Right", ""},
         {"key_cross", "Space", ""}, {"key_square", "F", ""}, {"key_circle", "E", ""}, {"key_triangle", "Q", ""},

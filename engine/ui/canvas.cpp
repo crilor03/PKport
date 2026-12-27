@@ -1,5 +1,6 @@
 #include "canvas.h"
 
+#include "core.h"
 #include "image.h"
 
 #include <algorithm>
@@ -37,6 +38,20 @@ void Canvas::size(int width, int height) {
     w = pw / k; h = ph / k;
     if (window_rt) window_rt->Resize({(UINT32)pw, (UINT32)ph});
     else if (rt) drop();
+}
+void Canvas::scaled(int width, int height, float scale) {
+    if (width != pw || height != ph) drop();
+    pw = std::max(width, 1); ph = std::max(height, 1); k = scale;
+    w = pw / k; h = ph / k;
+}
+void Canvas::clear() { const D2D1_COLOR_F none = {0, 0, 0, 0}; rt->Clear(&none); }
+bool Canvas::pixels(uint32_t& width, uint32_t& height, std::vector<uint32_t>& rgba) {
+    if (!memory) return false;
+    width = (uint32_t)pw; height = (uint32_t)ph;
+    rgba.resize((size_t)pw * ph);
+    if (FAILED(((IWICBitmap*)memory)->CopyPixels(nullptr, (UINT)pw * 4, (UINT)rgba.size() * 4, (BYTE*)rgba.data()))) return false;
+    for (uint32_t& v : rgba) v = (v & 0xff00ff00u) | (v & 0xff) << 16 | (v >> 16 & 0xff);
+    return true;
 }
 void Canvas::drop() {
     for (auto& [n, b] : pictures) if (b) b->Release();
@@ -189,7 +204,7 @@ ID2D1Bitmap* Canvas::find(const std::string& name) {
     uint32_t bw, bh;
     std::vector<uint32_t> px;
     ID2D1Bitmap* b = nullptr;
-    if (pk::load_image(art / (name + ".png"), bw, bh, px)) {
+    if (pk::load_image(art / pk::path_of(name + ".png"), bw, bh, px)) {
         const bool glow = name == "sphere";         // drawn by the game as light on black
         for (uint32_t& v : px) {
             uint32_t a = v >> 24, r = v & 255, g = v >> 8 & 255, l = v >> 16 & 255;

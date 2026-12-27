@@ -76,6 +76,12 @@ static int run_script(App& app, const std::string& file) {
         else if (cmd == "type") { app.ui.in.typed = arg; pictures(2); }
         else if (cmd == "mod" || cmd == "import" || cmd == "export" || cmd == "disc") { app.picked(cmd == "mod" ? Pick::ModZip : cmd == "import" ? Pick::SaveIn : cmd == "export" ? Pick::SaveOut : Pick::Disc, arg); pictures(2); }
         else if (cmd == "close") { HWND g = FindWindowW(nullptr, L"PK: Out of the Shadows"); ok = g && PostMessageW(g, WM_CLOSE, 0, 0); }
+        else if (cmd == "start") {                  // the key Enter, for the game's window
+            HWND g = FindWindowW(nullptr, L"PK: Out of the Shadows");
+            ok = g && PostMessageW(g, WM_KEYDOWN, VK_RETURN, 0x001c0001);
+            pictures(1); SDL_Delay(150);
+            if (g) PostMessageW(g, WM_KEYUP, VK_RETURN, (LPARAM)0xc01c0001);
+        }
         else if (cmd == "quit") { app.ask_quit(); pictures(2); ok = app.quit == (arg == "yes"); app.quit = false; }
         else if (cmd == "size") { int w = 0, h = 0; sscanf(arg.c_str(), "%d %d", &w, &h); app.ui.c.size(w, h); pictures(2); }
         else if (cmd == "shot") { pictures(12); ok = app.ui.c.save(pk::path_of(arg)); }
@@ -148,6 +154,8 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_KEY_DOWN:
                     if (app.capturing() && e.key.key != SDLK_ESCAPE) { if (!e.key.repeat) app.captured(SDL_GetScancodeName(e.key.scancode), false); }
                     else if (e.key.key == SDLK_BACKSPACE) in.erase = true;
+                    else if (app.typing() && e.key.key == SDLK_V && (e.key.mod & SDL_KMOD_CTRL)) { if (char* t = SDL_GetClipboardText()) { in.typed += t; SDL_free(t); } }
+                    else if (e.key.key == SDLK_TAB) press(app, e.key.mod & SDL_KMOD_SHIFT ? Key::Up : Key::Down);
                     else if (e.key.key == SDLK_PAGEDOWN) press(app, Key::Next);
                     else if (e.key.key == SDLK_PAGEUP) press(app, Key::Previous);
                     else if (Key q = key_of(e.key.key); q != Key::None) press(app, q);

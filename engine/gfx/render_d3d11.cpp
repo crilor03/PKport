@@ -62,7 +62,7 @@ std::map<std::pair<u32, u32>, Depth> g_depths;
 std::atomic<u64> g_frame{0};
 
 Com<ID3D11VertexShader> vs, screen_vs;
-Com<ID3D11PixelShader> ps, screen_ps, effect_ps;
+Com<ID3D11PixelShader> ps, screen_ps, effect_ps, overlay_ps;
 Com<ID3D11InputLayout> layout;
 Com<ID3D11Buffer> constants, motions;
 Com<ID3D11ShaderResourceView> motions_view;
@@ -145,6 +145,7 @@ float4 emain(S i) : SV_Target {
     return float4(c.r, c.g, c.r, min(c.g * (255.0 / 128), 1));
 }
 float4 spmain(S i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1); }
+float4 opmain(S i) : SV_Target { return tex.Sample(smp, i.uv) * premul; }
 )";
 
 bool check(HRESULT r, const char* what) {
@@ -294,6 +295,52 @@ void make_back() {
         check(dev->CreateRenderTargetView(t.p, nullptr, back.put()), "window view");
 }
 std::atomic<u64> g_presented{0};
+double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+// --- a card over the picture ----------------------------------------------------
+struct Overlay { Com<ID3D11ShaderResourceView> view; float w = 0, h = 0; double start = 0, length = 0; } g_card;    // under g_gpu
+Com<ID3D11BlendState> g_card_blend;
+std::string g_photograph;
+void draw_card() {
+    if (!g_card.view) return;
+    const double t = seconds() - g_card.start, left = g_card.length - t;
+    if (left <= 0) { g_card = {}; return; }
+    auto ease = [](double v) { v = std::clamp(v, 0.0, 1.0); return (float)(1 - (1 - v) * (1 - v) * (1 - v)); };
+    const float in = std::min(ease(t / 0.45), ease(left / 0.4)), gap = g_card.h * 0.2f;
+    if (!g_card_blend) {
+        D3D11_BLEND_DESC b{};
+        b.RenderTarget[0] = {TRUE, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, 15};
+        dev->CreateBlendState(&b, g_card_blend.put());
+    }
+    // upper right: the game's own signs are at the bottom
+    D3D11_VIEWPORT vp{std::round((float)g_win_w - (g_card.w + gap) * in), std::round(gap), g_card.w, g_card.h, 0, 1};
+    ctx->RSSetViewports(1, &vp);
+    Constants c{};
+    c.uv[0] = c.uv[1] = 1;
+    c.premultiply = std::min(1.0f, in * 1.2f);
+    set_constants(c);
+    ctx->PSSetShader(overlay_ps.p, nullptr, 0);
+    ctx->PSSetShaderResources(0, 1, &g_card.view.p);
+    ctx->OMSetBlendState(g_card_blend.p, nullptr, ~0u);
+    ctx->Draw(4, 0);
+}
+bool write_png(const char* path, u32 w, u32 h, const std::vector<u8>& rgb);
+void photograph() {
+    Com<ID3D11Texture2D> from, to;
+    if (FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)from.put()))) return;
+    D3D11_TEXTURE2D_DESC d;
+    from->GetDesc(&d);
+    d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (!check(dev->CreateTexture2D(&d, nullptr, to.put()), "photograph")) return;
+    ctx->CopyResource(to.p, from.p);
+    if (FAILED(ctx->Map(to.p, 0, D3D11_MAP_READ, 0, &m))) return;
+    std::vector<u8> rgb(d.Width * d.Height * 3);
+    for (u32 y = 0; y < d.Height; y++) for (u32 x = 0; x < d.Width; x++) memcpy(&rgb[(y * d.Width + x) * 3], (const u8*)m.pData + y * m.RowPitch + x * 4, 3);
+    ctx->Unmap(to.p, 0);
+    write_png(g_photograph.c_str(), d.Width, d.Height, rgb);
+    g_photograph.clear();
+}
 void show(ID3D11ShaderResourceView* view, float u, float v, float wide, bool wait) {
     if (!swap || !back) return;
     float black[4] = {0, 0, 0, 1};
@@ -322,6 +369,8 @@ void show(ID3D11ShaderResourceView* view, float u, float v, float wide, bool wai
     ctx->OMSetBlendState(nullptr, nullptr, ~0u);
     ctx->OMSetDepthStencilState(nullptr, 0);
     ctx->Draw(4, 0);
+    draw_card();
+    if (!g_photograph.empty()) photograph();
     ctx->PSSetShaderResources(0, 1, none);
     swap->Present(wait ? 1 : 0, 0);
     g_presented++;
@@ -507,7 +556,6 @@ std::mutex g_queue_lock;
 std::condition_variable g_queue_signal;
 std::deque<std::shared_ptr<Loaded>> g_queue;
 std::shared_ptr<Loaded> g_last;
-double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 void presenter() {
     timeBeginPeriod(1);
@@ -555,8 +603,9 @@ bool render_open(void* window, u32 width, u32 height, const PictureOptions& opti
         if (g_device1) g_device1->SetMaximumFrameLatency(1);
         make_back();
     }
-    Com<ID3DBlob> a, b, c, d, fx;
-    if (!compile("vmain", "vs_5_0", a) || !compile("pmain", "ps_5_0", b) || !compile("svmain", "vs_5_0", c) || !compile("spmain", "ps_5_0", d) || !compile("emain", "ps_5_0", fx)) return false;
+    Com<ID3DBlob> a, b, c, d, fx, o;
+    if (!compile("vmain", "vs_5_0", a) || !compile("pmain", "ps_5_0", b) || !compile("svmain", "vs_5_0", c) || !compile("spmain", "ps_5_0", d) || !compile("emain", "ps_5_0", fx) || !compile("opmain", "ps_5_0", o)) return false;
+    dev->CreatePixelShader(o->GetBufferPointer(), o->GetBufferSize(), nullptr, overlay_ps.put());
     dev->CreateVertexShader(a->GetBufferPointer(), a->GetBufferSize(), nullptr, vs.put());
     dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, ps.put());
     dev->CreateVertexShader(c->GetBufferPointer(), c->GetBufferSize(), nullptr, screen_vs.put());
@@ -574,6 +623,16 @@ bool render_open(void* window, u32 width, u32 height, const PictureOptions& opti
     if (window && g_options.rate > 62) { g_between = true; std::thread(presenter).detach(); }
     return true;
 }
+void render_window(u32& w, u32& h) { std::lock_guard lock(g_gpu); w = g_win_w; h = g_win_h; }
+void render_overlay(u32 w, u32 h, const u32* rgba, float length) {
+    if (!dev) return;
+    Overlay o{make_image(w, h, rgba), (float)w, (float)h, 0, length};
+    std::lock_guard lock(g_gpu);
+    o.start = seconds();
+    g_card = std::move(o);
+}
+bool render_overlay_busy() { std::lock_guard lock(g_gpu); return (bool)g_card.view; }
+void render_photograph(const char* png) { std::lock_guard lock(g_gpu); g_photograph = png; }
 void render_set_rate(float rate) { g_screen_rate = rate; }
 bool render_ready() { return (bool)dev; }
 void render_resize(u32 w, u32 h) {

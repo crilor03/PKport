@@ -67,7 +67,7 @@ $p2 = Start-Launcher $launcher $s 'saves' $with
 $g = New-Root 'settings' -Data
 $p3 = Start-Launcher $launcher $g 'settings' @(
     'see DID YOU KNOW?', 'click fact>', "shot $dir/home.png",
-    'click nav:achievements', 'see NOT AVAILABLE YET', "shot $dir/achievements.png",
+    'click nav:achievements', 'see LOG IN', 'blocked ra:login', "shot $dir/achievements.png",
     'click nav:settings', 'blocked settings:apply', 'click set0:fullscreen>', 'see Full screen, borderless', 'blocked set0:size>', 'click set0:frame_rate>', 'click set0:vsync', "shot $dir/settings.png",
     'click nav:home', 'see Keep the changes?', 'click dialog2', 'see SETTINGS', 'quit no', 'click dialog2', 'click settings:apply', 'see Settings saved.',
     'click tab:1', 'click set1:texture_filter>', "shot $dir/graphics.png", 'click tab:2', 'at set2:volume_music 0.5', 'see 50%', 'click set2:audio_device>', "shot $dir/sound.png",

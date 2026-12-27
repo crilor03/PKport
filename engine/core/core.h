@@ -11,7 +11,7 @@
 
 namespace pk {
 namespace fs = std::filesystem;
-inline constexpr const char* kEngineVersion = "0.12";
+inline constexpr const char* kEngineVersion = "0.13";
 inline constexpr const char* kGameVersion = "SLUS-20478 1.00";
 
 // --- text and files (all text is UTF-8) ---------------------------------------
@@ -65,6 +65,7 @@ private:
     std::map<std::string, std::string> values;
     std::string text;
 };
+bool italian(const std::string& language);     // auto, en or it
 float aspect_of(const std::string& text);       // "16:9" -> 1.78, 0 for auto
 
 // --- mods ------------------------------------------------------------------------

@@ -54,6 +54,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run_all.ps1
 repeatable. `bot:<number>` in place of the buttons is an automatic player. `PK_DUMP_RAM` saves the game memory,
 `PK_ASPECT`, `PK_SCALE` and `PK_BETWEEN` try the picture options, `PK_WATCH` lists the code that uses an address, `PK_FILTER` picks the texture filter, `PK_MODS` names a folder with mods and config, `PK_DUMP` copies textures and sounds, `PK_POKE` and `PK_GO` change a value or move the hero, `PK_TOUR` follows a script such as `tests/playthrough.txt`.
 
+rcheevos 12.5.0 (MIT licence) goes in `third_party\rcheevos`: tag `v12.5.0` of
+`https://github.com/RetroAchievements/rcheevos`, commit `1433173220a7eaede6a9ed7a18e94117be1821e0`.
+
 SDL 3.4.22 (`SDL3-devel-3.4.22-mingw.zip`, SHA-256 `18ae5d4d6fd5ee3d2f1b1333d317f849a3e0ac4dc1c607e2d8adc20a652ad24f`,
 zlib licence) goes in `third_party\sdl3`.
 `build\generated` is derived from the game. Never distribute or commit it, or binaries built from it.

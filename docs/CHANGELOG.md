@@ -6,6 +6,7 @@
   with its checks. English and Italian; mouse, keyboard and controller.
 - Mods replace textures, sounds, music and disc files in the running game, with order, dependencies, conflicts and options.
 - Several memory cards with names, progress, backups, restore, import and export. A save is never left half written.
+- RetroAchievements in casual mode: login and list in the launcher, unlocks and notifications in the game, unsent unlocks kept.
 - New settings: texture filter, screen, sound device, controller buttons, vibration.
 
 ## 2026-12-26

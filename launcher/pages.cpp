@@ -418,20 +418,6 @@ void App::card_details(Rect r, const pk::Card& x) {
                }, red}, {tr("Cancel", "Annulla"), [] {}, blue}}});
 }
 
-// --- achievements ----------------------------------------------------------------------------------------------
-void App::achievements() {
-    Canvas& c = ui.c;
-    const Rect r = content();
-    head(tr("ACHIEVEMENTS", "OBIETTIVI"), r.x, r.y + 6, 28, yellow);
-    const Rect in = {r.x, r.y + 58, r.w, r.h - 58};
-    ui.panel(in, 0.8f);
-    c.icon(Icon::Trophy, in.x + in.w / 2, in.y + in.h * 0.26f, 104, edge, 3.5f);
-    head(tr("NOT AVAILABLE YET", "NON ANCORA DISPONIBILI"), in.x + in.w / 2, in.y + in.h * 0.48f, 28, white, Align::Center);
-    body(tr("This version of the port is not connected to RetroAchievements: nothing is sent and nothing can be unlocked. The connection, in casual mode only, is the next step of the project.",
-            "Questa versione del port non è collegata a RetroAchievements: non viene inviato nulla e non si può sbloccare nulla. Il collegamento, solo in modalità casual, è il prossimo passo del progetto."),
-         {in.x + in.w / 2 - 330, in.y + in.h * 0.6f, 660, 0}, 17.5f, soft, Align::Center);
-}
-
 // --- settings ------------------------------------------------------------------------------------------------------
 void App::settings() {
     const Rect r = content();
@@ -557,6 +543,7 @@ void App::setting_rows(Rect r) {
     } else {
         pick("language", tr("Language of the launcher", "Lingua del launcher"), tr("The game has its own language menu", "Il gioco ha il suo menu delle lingue"), {{"auto", tr("As Windows", "Come Windows")}, {"en", "English"}, {"it", "Italiano"}});
         choose_language();
+        flag("achievements", "RetroAchievements", tr("Unlocks while playing, if you are logged in", "Sblocca mentre giochi, se hai fatto l'accesso"));
         flag("dump_assets", tr("Copy textures and sounds", "Copia texture e suoni"), tr("For making mods: while playing, they go to cache/dump", "Per creare mod: mentre giochi vanno in cache/dump"));
         y += 10;
         body(std::string("PK Port ") + pk::kEngineVersion + tr(", development build. It runs the original game's code, translated for Windows, with your own copy of the data.", ", versione di sviluppo. Esegue il codice originale del gioco, tradotto per Windows, con la tua copia dei dati."), {x, y, w, 0}, 14.5f, soft);

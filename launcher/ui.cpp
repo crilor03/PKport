@@ -122,6 +122,25 @@ bool Ui::slider(const std::string& id, Rect r, float& v, int steps) {
     c.box({r.x + r.w * v - 9 - h, y - 9 - h, 18 + 2 * h, 18 + 2 * h}, mix(look::white, look::yellow, h), 10);
     return v != before;
 }
+bool Ui::field(const std::string& id, Rect r, std::string& text, const std::string& hint, bool secret) {
+    active(id, r);
+    const bool mine = focus == id && layer == (dialog ? 1 : 0);
+    if (mine) {
+        text += in.typed;
+        if (in.erase) { while (!text.empty() && (text.back() & 0xc0) == 0x80) text.pop_back(); if (!text.empty()) text.pop_back(); }
+        std::erase_if(text, [](char ch) { return (unsigned char)ch < 32; });
+        if (text.size() > 200) text.resize(200);
+    }
+    const float h = ease(id, mine ? 1.0f : hovered(id) ? 0.5f : 0.0f);
+    c.box(r, Color{0, 0.02f, 0.06f, 0.95f}, 8);
+    c.frame(r, mix(look::edge.fade(0.6f), look::yellow, h), 1.5f, 8);
+    std::string shown = text;
+    if (secret) { shown.clear(); for (char ch : text) if ((ch & 0xc0) != 0x80) shown += "\u2022"; }
+    c.text(shown.empty() && !mine ? hint : shown, {r.x + 14, r.y, r.w - 28, r.h}, 17, shown.empty() ? look::soft.fade(0.6f) : look::white, Align::Left, !shown.empty(), true);
+    if (mine && std::fmod(time, 1.0f) < 0.6f) c.box({r.x + 16 + std::min(r.w - 34, c.text_width(shown, 17, true)), r.y + 10, 2, r.h - 20}, look::yellow);
+    said += shown + "\n";
+    return mine && in.key == Key::Ok;
+}
 Rect Ui::scroll(const std::string& id, Rect view, float content) {
     float& o = offsets[id];
     const float most = std::max(0.0f, content - view.h);

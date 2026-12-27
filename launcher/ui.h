@@ -43,6 +43,7 @@ public:
     bool toggle(const std::string& id, Rect r, bool on, bool enabled = true);
     int stepper(const std::string& id, Rect r, const std::string& value, bool enabled = true);     // -1, 0 or 1
     bool slider(const std::string& id, Rect r, float& value, int steps = 20);
+    bool field(const std::string& id, Rect r, std::string& text, const std::string& hint, bool secret = false);     // true: Enter
     void panel(Rect r, float strength = 1);
     Rect scroll(const std::string& id, Rect view, float content);           // the content's place; call unscroll after
     void unscroll(const std::string& id);

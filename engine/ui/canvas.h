@@ -1,5 +1,6 @@
-// Drawing for the launcher: shapes, pictures, the game's own lettering and ordinary text (Direct2D, DirectWrite).
+// Drawing for the launcher and the game's notifications: shapes, pictures, the game's own lettering and ordinary text (Direct2D, DirectWrite).
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -20,6 +21,9 @@ class Canvas {
 public:
     bool open(HWND window, const std::filesystem::path& art);       // null window: draws in memory, for tests
     void size(int width, int height);                               // pixels; the layout is always 1280 wide units or more
+    void scaled(int width, int height, float scale);    // a small picture with another scale (in memory only)
+    void clear();                                       // transparent
+    bool pixels(uint32_t& width, uint32_t& height, std::vector<uint32_t>& rgba);     // premultiplied
     bool begin();
     void end();
     bool save(const std::filesystem::path& png);

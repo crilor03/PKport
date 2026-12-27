@@ -2,6 +2,7 @@
 // writes the files described in docs/ARCHITECTURE.md, starts the game's program and watches logs/status.json.
 #pragma once
 #include "core.h"
+#include "ra.h"
 #include "ui.h"
 
 #include <atomic>
@@ -43,7 +44,7 @@ public:
     void go(Page p);
     Page page = Page::Home;
     std::string entry;                              // text being typed
-    bool typing() const { return !dialogs.empty() && dialogs.back().entry; }
+    bool typing() const { return dialogs.empty() ? page == Page::Achievements && !account_known && ui.focus.starts_with("ra:") : dialogs.back().entry; }
     std::string transcript;                         // every message shown, for tests
 
 private:
@@ -103,6 +104,20 @@ private:
     void read_saves();
     bool in_use(const std::string& card);           // by the running game; says so
     void import_save(const fs::path& p);
+    // achievements
+    bool account_known = false;
+    pk::ra::Account account;                        // name only; the key stays in its file
+    pk::ra::Known known;
+    pk::ra::State playing;                          // what the running game says
+    std::string ra_user, ra_password, ra_note;
+    bool ra_note_bad = false, sync_new = false;
+    int ra_filter = 0;
+    fs::file_time_type known_time{};
+    double ra_last = -1e9;                          // when the site was last asked
+    struct Sync { std::atomic<int> stage{0}; std::atomic<bool> stop{false}; pk::ra::Result result{}; pk::ra::Known known; std::string message; };     // 1: list here, 2: pictures too
+    std::shared_ptr<Sync> sync;
+    void read_achievements(), synchronise(), synchronised(), log_in();
+    void login_form(Rect r), achievement_row(Rect r, const pk::ra::Item& i);
     // pages
     float page_age = 0, fact_age = 0;
     int fact = 0;

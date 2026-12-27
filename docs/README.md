@@ -3,7 +3,7 @@
 **Playable in a development build, not finished.** The original game code is translated to native x64. Menus, saves,
 videos, sound, keyboard, controllers and all 15 maps run in a window, in widescreen and at the refresh rate of the screen. Automatic tests reach
 every ending up to the credits; nobody has played it by hand from start to end yet. The launcher manages mods, saves and
-settings and starts the game. RetroAchievements are not connected yet.
+settings and starts the game. RetroAchievements work in casual mode (`RETROACHIEVEMENTS.md`), so far tested without a real account.
 
 Start `build\dev\pk_launcher_dev.exe` after following `BUILD_INSTRUCTIONS.md`, or the game alone with `build\dev\pk_game_dev.exe`.
 Mods: `MODDING_GUIDE.md`. Saves: `SAVE_SYSTEM.md`.
@@ -29,6 +29,7 @@ The launcher changes these in SETTINGS. They are kept in `config\game.ini`:
 | `monitor`, `audio_device` | Screen and sound output |
 | `texture_filter` | `original`, `sharp` or `pixel` |
 | `videos`, `volume_...`, `stick_dead_zone`, `rumble`, `key_...`, `pad_...` | Videos, sound, controls |
+| `achievements` | `1` connects while playing, after a login in the launcher |
 | `save_card`, `dump_assets`, `language` | Card in use, copies for making mods, language of the launcher |
 
 You need your own disc dump (SLUS-20478). No game data is included, and none may be committed or distributed.

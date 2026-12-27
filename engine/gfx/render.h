@@ -77,5 +77,9 @@ void render_add_image(u64 key, u32 w, u32 h, const u32* rgba);
 void render_submit(Frame&& f);
 void render_replay(float t);                // tests: draws the last picture again, 0 = as the one before, 1 = as itself
 u64 render_shown();                         // pictures given to the screen, those in between included
+void render_window(u32& width, u32& height);
+void render_overlay(u32 w, u32 h, const u32* rgba, float seconds);  // slides in over the picture; premultiplied colours
+bool render_overlay_busy();
+void render_photograph(const char* png);    // tests: the next picture exactly as the window gets it
 bool render_write_png(const char* png, u32 w, u32 h, const u32* rgba);
 bool render_save(u32 target, u32 height, const char* png);

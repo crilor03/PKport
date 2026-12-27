@@ -16,7 +16,7 @@ if ($Translate) {
     python -I "$root\tools\scripts\recompile_vu.py" "$root\build\generated\vu_programs.cpp" "$files\programs" "$files\files\SLUS_204.78"
     if ($LASTEXITCODE) { exit 1 }
 }
-& $cmake -S $root -B "$root\build\dev" -G Ninja "-DCMAKE_CXX_COMPILER=$cxx" | Out-File "$root\logs\configure.log"
+& $cmake -S $root -B "$root\build\dev" -G Ninja "-DCMAKE_CXX_COMPILER=$cxx" "-DCMAKE_C_COMPILER=$($cxx -replace 'clang\+\+', 'clang')" | Out-File "$root\logs\configure.log"
 if ($LASTEXITCODE) { Get-Content "$root\logs\configure.log" -Tail 30; exit 1 }
 $t = Get-Date
 & $cmake --build "$root\build\dev" --target $Target -j $Jobs | Out-File "$root\logs\build.log"

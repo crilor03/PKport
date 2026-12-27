@@ -32,8 +32,7 @@ std::string App::local(const std::string& m) const {
     return m;
 }
 void App::choose_language() {
-    const std::string l = draft.get("language");
-    italian = l == "it" || (l != "en" && (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ITALIAN || PRIMARYLANGID(GetUserDefaultLangID()) == LANG_ITALIAN));
+    italian = pk::italian(draft.get("language"));
 }
 float App::head(const std::string& t, float x, float y, float size, Color c, Align a, float limit) { ui.said += t + "\n"; return ui.c.title(t, x, y, size, c, a, limit); }
 float App::body(const std::string& t, Rect r, float size, Color c, Align a, bool bold, bool one) { ui.said += t + "\n"; return ui.c.text(t, r, size, c, a, bold, one); }
@@ -101,6 +100,7 @@ void App::open(const fs::path& r) {
     mods_changed();
     read_saves();
     look_at_devices();
+    read_achievements();
     fact = (int)(GetTickCount64() / 1000 % 10);
 }
 void App::update() {
@@ -135,9 +135,13 @@ void App::update() {
             });
         }
     }
+    synchronised();
     if (!game) return;
     if ((poll += ui.dt) < 0.25f) return;
     poll = 0;
+    playing = pk::ra::read_state(root);
+    std::error_code gone;                           // the game keeps the list up to date
+    if (const auto t = fs::last_write_time(root / "cache/achievements/list.json", gone); !gone && t != known_time) { known_time = t; if (account_known) pk::ra::load_known(root, known); }
     status = pk::read_status(root);
     int code = 0;
     if (!SDL_WaitProcess(game, false, &code)) return;
@@ -145,6 +149,8 @@ void App::update() {
     game = nullptr;
     status = pk::read_status(root);                 // what it wrote last
     read_saves();
+    playing = {};
+    if (account_known) synchronise();
     if (status.state == "closed") tell(tr("Welcome back. Your game is safe.", "Bentornato: la partita è al sicuro."));
     else {
         char hex[60];
@@ -162,6 +168,7 @@ void App::go(Page p) {
         if (p == Page::Saves) read_saves();
         if (p == Page::Mods) { mods.load(root); mods_changed(); }
         if (p == Page::Settings) look_at_devices();
+        if (p == Page::Achievements && account_known && (double)SDL_GetTicks() / 1000 - ra_last > 300) synchronise();
     });
 }
 void App::back() {

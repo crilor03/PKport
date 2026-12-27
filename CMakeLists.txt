@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(PKPort LANGUAGES CXX)
+project(PKPort LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,6 +22,24 @@ add_library(pk_core STATIC engine/core/base.cpp engine/core/mods.cpp engine/core
 target_include_directories(pk_core PUBLIC engine/core)
 target_link_libraries(pk_core PUBLIC bcrypt windowscodecs ole32 uuid)
 target_compile_options(pk_core PRIVATE -O2 -Wall)
+
+# RetroAchievements: the official library, and what the game and the launcher share around it.
+set(PK_RC "${CMAKE_SOURCE_DIR}/third_party/rcheevos")
+file(GLOB PK_RC_CODE "${PK_RC}/src/rc_client.c" "${PK_RC}/src/rc_compat.c" "${PK_RC}/src/rc_util.c" "${PK_RC}/src/rc_version.c"
+  "${PK_RC}/src/rapi/*.c" "${PK_RC}/src/rcheevos/*.c" "${PK_RC}/src/rhash/*.c")
+list(FILTER PK_RC_CODE EXCLUDE REGEX "hash_(encrypted|rom|zip)|aes")
+add_library(rcheevos STATIC ${PK_RC_CODE})
+target_include_directories(rcheevos PUBLIC "${PK_RC}/include")
+target_compile_definitions(rcheevos PUBLIC RC_STATIC RC_HASH_NO_ENCRYPTED RC_HASH_NO_ROM RC_HASH_NO_ZIP)
+target_compile_options(rcheevos PRIVATE -O2 -w)
+add_library(pk_ra STATIC engine/achievements/ra.cpp engine/achievements/session.cpp)
+target_include_directories(pk_ra PUBLIC engine/achievements)
+target_link_libraries(pk_ra PUBLIC pk_core rcheevos winhttp crypt32 winpthread)
+target_compile_options(pk_ra PRIVATE -O2 -Wall)
+add_executable(ra_test tests/ra_test.cpp)
+target_link_libraries(ra_test PRIVATE pk_ra)
+target_compile_options(ra_test PRIVATE -O1 -Wall)
+target_link_options(ra_test PRIVATE -static)
 
 add_executable(core_test tests/core_test.cpp)
 target_link_libraries(core_test PRIVATE pk_core)
@@ -53,15 +71,15 @@ target_link_options(guest_math_test PRIVATE -static)
 
 # The game with window, input and sound.
 set(PK_SDL "${CMAKE_SOURCE_DIR}/third_party/sdl3/SDL3-3.4.22/x86_64-w64-mingw32")
-add_executable(pk_game_dev WIN32 engine/app/main.cpp)
-target_include_directories(pk_game_dev PRIVATE "${PK_SDL}/include")
-target_link_libraries(pk_game_dev PRIVATE pk_runtime "${PK_SDL}/lib/libSDL3.dll.a")
+add_executable(pk_game_dev WIN32 engine/app/main.cpp engine/app/popups.cpp engine/ui/canvas.cpp)
+target_include_directories(pk_game_dev PRIVATE engine/ui "${PK_SDL}/include")
+target_link_libraries(pk_game_dev PRIVATE pk_runtime pk_ra d2d1 dwrite "${PK_SDL}/lib/libSDL3.dll.a")
 target_compile_options(pk_game_dev PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)
 target_link_options(pk_game_dev PRIVATE -static -Wl,--stack,67108864)
 add_custom_command(TARGET pk_game_dev POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PK_SDL}/bin/SDL3.dll" "$<TARGET_FILE_DIR:pk_game_dev>")
 # The launcher. The final PK Launcher.exe is only made after the last milestone.
-add_executable(pk_launcher_dev WIN32 launcher/main.cpp launcher/app.cpp launcher/pages.cpp launcher/ui.cpp launcher/canvas.cpp)
-target_include_directories(pk_launcher_dev PRIVATE launcher "${PK_SDL}/include")
-target_link_libraries(pk_launcher_dev PRIVATE pk_core d2d1 dwrite shell32 "${PK_SDL}/lib/libSDL3.dll.a")
+add_executable(pk_launcher_dev WIN32 launcher/main.cpp launcher/app.cpp launcher/pages.cpp launcher/achievements.cpp launcher/ui.cpp engine/ui/canvas.cpp)
+target_include_directories(pk_launcher_dev PRIVATE launcher engine/ui "${PK_SDL}/include")
+target_link_libraries(pk_launcher_dev PRIVATE pk_core pk_ra d2d1 dwrite shell32 "${PK_SDL}/lib/libSDL3.dll.a")
 target_compile_options(pk_launcher_dev PRIVATE -O2 -Wall)
 target_link_options(pk_launcher_dev PRIVATE -static)

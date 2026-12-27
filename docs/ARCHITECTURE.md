@@ -88,6 +88,7 @@ project folder:
 | `config/mods.json` | launcher | game, when it starts |
 | `mods/`, `saves/` | launcher; the game writes its own card | both |
 | `logs/status.json` | game | launcher: `state` is `starting`, `running`, `closed` or `error`, with a `message` |
+| `config/achievements.token`, `cache/achievements/`, `logs/achievements.json` | both; both; game | both; both; launcher (`RETROACHIEVEMENTS.md`) |
 | `logs/game.log` | game | people |
 
 The launcher starts the game's program from its own folder (`PKGame.exe`, or `pk_game_dev.exe` in development) with the project folder as
@@ -100,9 +101,10 @@ the program), game program present, save card present, folders writable.
 |---|---|
 | `engine/core/` | Shared library, tested by `core_test` |
 | `engine/guest/mod_layer.cpp` | Answers "is this file, texture or sound replaced?" for the disc, picture and sound services |
-| `launcher/canvas.cpp` | Drawing with Direct2D and DirectWrite, including the game's own lettering |
+| `engine/achievements/` | RetroAchievements for both programs |
+| `engine/ui/canvas.cpp` | Drawing for both, with Direct2D and DirectWrite, including the game's own lettering |
 | `launcher/ui.cpp` | Buttons, lists, sliders; mouse, keyboard and controller |
-| `launcher/pages.cpp`, `app.cpp` | The pages, and what they do |
+| `launcher/pages.cpp`, `achievements.cpp`, `app.cpp` | The pages, and what they do |
 | `launcher/facts.h` | Texts of the first page, each checked in the disc, the program or a run |
 | `launcher/main.cpp` | Window (SDL3), and `--test <script>`, which drives the same pages without a window |
 
