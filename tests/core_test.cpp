@@ -157,6 +157,11 @@ static void files() {
     check(!check_installation(g_dir).ready && !check_installation(g_dir).problem.empty(), "a missing installation is reported");
 }
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "defaults") {         // for the package: the settings nobody has changed
+        Settings s;
+        s.reset();
+        return !s.save(path_of(argv[2]));
+    }
     if (argc < 3) return 1;
     g_dir = fs::absolute(path_of(argv[1]));
     if (fs::exists(g_dir) && !fs::is_empty(g_dir)) { puts("the folder must be empty"); return 1; }

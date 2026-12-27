@@ -27,6 +27,7 @@ public:
     bool begin();
     void end();
     bool save(const std::filesystem::path& png);
+    void reload();                                      // the pictures on the disk have changed
     float width() const { return w; }
     float height() const { return h; }
     float scale() const { return k; }

@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <bcrypt.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <chrono>
@@ -14,6 +15,28 @@
 namespace pk {
 std::string utf8(const fs::path& p) { auto u = p.u8string(); return {u.begin(), u.end()}; }
 fs::path path_of(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+
+static std::string narrow(const wchar_t* w) {
+    std::string s((size_t)std::max(1, WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr)), 0);
+    WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), (int)s.size(), nullptr, nullptr);
+    s.pop_back();
+    return s;
+}
+std::vector<std::string> arguments() {
+    std::vector<std::string> out;
+    int n = 0;
+    if (wchar_t** w = CommandLineToArgvW(GetCommandLineW(), &n)) {
+        for (int i = 0; i < n; i++) out.push_back(narrow(w[i]));
+        LocalFree(w);
+    }
+    if (out.empty()) out.push_back("");
+    return out;
+}
+fs::path program_file() {
+    std::wstring w(32768, 0);
+    w.resize(GetModuleFileNameW(nullptr, w.data(), (DWORD)w.size()));
+    return w;
+}
 
 bool read_text(const fs::path& p, std::string& out) {
     FILE* f = _wfopen(p.c_str(), L"rb");
@@ -280,6 +303,10 @@ const std::vector<SettingInfo>& Settings::all() {
         {"volume_master", "1", ""}, {"volume_music", "1", ""}, {"volume_effects", "1", ""},
         {"audio_device", "auto", "auto or the name Windows gives the device"},
         {"stick_dead_zone", "0.15", ""}, {"rumble", "1", ""},
+        {"controller", "auto", "auto takes the first one; or its name"},
+        {"mouse", "1", "1 aims with the mouse while R1 is held: click in the window to use it, Esc frees it"},
+        {"mouse_speed", "1", "0.1 to 3"}, {"mouse_invert", "0", "1 turns up and down round"},
+        {"mouse_left", "square", "buttons of the mouse: a console button (cross, square, r1...) or none"}, {"mouse_right", "r1", ""}, {"mouse_middle", "circle", ""},
         {"save_card", "memcard1", "folder under saves used as the memory card"},
         {"dump_assets", "0", "1 writes textures and sounds to cache/dump while playing, for making mods"},
         {"achievements", "1", "1 connects to RetroAchievements while playing, if you have logged in from the launcher"},

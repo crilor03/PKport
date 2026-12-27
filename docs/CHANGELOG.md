@@ -1,6 +1,14 @@
 # Changelog
 
-## 2026-12-27
+## 0.14 - 2026-12-27
+
+- Mouse aiming while R1 is held, buttons for the mouse, choice of the controller.
+- The launcher makes its pictures by itself after the installation.
+- Corrected: the settings called "Look" are for aiming; the original has no free camera.
+- Corrected: both programs closed at once in a folder with accented letters.
+- Icon, version and licences; `PKGame.exe`, `PK Launcher.exe` and the portable package.
+
+## 0.12, 0.13 - 2026-12-27
 
 - Added the launcher: first page with facts about the game, mods, saves, settings, installation from the disc image, and PLAY
   with its checks. English and Italian; mouse, keyboard and controller.

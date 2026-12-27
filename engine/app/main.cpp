@@ -2,6 +2,8 @@
 #include "core.h"
 #include "frontend.h"
 #include "mod_layer.h"
+#include "mouse.h"
+#include "pictures.h"
 #include "popups.h"
 #include "render.h"
 #include "runtime.h"
@@ -10,6 +12,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -28,6 +31,10 @@ struct PadInput { SDL_GamepadButton button = SDL_GAMEPAD_BUTTON_INVALID; SDL_Gam
 std::map<std::string, PadInput> g_pad_map;
 float g_dead_zone = 0.15f;
 bool g_rumble = true, g_fullscreen = false;
+MouseAim g_aim;
+bool g_mouse = true, g_captured = false;
+float g_mouse_x = 0.08f, g_mouse_y = 0.08f;       // degrees for a dot
+u16 g_mouse_buttons[3];                         // left, middle, right
 const std::map<std::string, u16> kButtons = {
     {"up", PadUp}, {"down", PadDown}, {"left", PadLeft}, {"right", PadRight}, {"cross", PadCross}, {"square", PadSquare}, {"circle", PadCircle},
     {"triangle", PadTriangle}, {"start", PadStart}, {"select", PadSelect}, {"l1", PadL1}, {"r1", PadR1}, {"l2", PadL2}, {"r2", PadR2}, {"l3", PadL3}, {"r3", PadR3}};
@@ -58,6 +65,11 @@ void read_settings() {
     }
     g_dead_zone = limited("stick_dead_zone", 0, 0.9f);
     g_rumble = g_set.on("rumble");
+    g_mouse = g_set.on("mouse");
+    g_mouse_x = 0.08f * limited("mouse_speed", 0.1f, 3);
+    g_mouse_y = g_set.on("mouse_invert") ? -g_mouse_x : g_mouse_x;
+    int n = 0;
+    for (const char* b : {"mouse_left", "mouse_middle", "mouse_right"}) { auto it = kButtons.find(g_set.get(b)); g_mouse_buttons[n++] = it == kButtons.end() ? 0 : it->second; }
     g_fullscreen = g_set.on("fullscreen");
 }
 void read_input(PadState& s) {
@@ -68,11 +80,18 @@ void read_input(PadState& s) {
     auto axis = [&](const char* less, const char* more, u8& v) { if (down(less) != down(more)) v = down(less) ? 0 : 255; };
     axis("stick_left", "stick_right", s.lx); axis("stick_up", "stick_down", s.ly);
     axis("look_left", "look_right", s.rx); axis("look_up", "look_down", s.ry);
+    if (g_captured) {
+        const SDL_MouseButtonFlags m = SDL_GetMouseState(nullptr, nullptr);
+        for (int i = 0; i < 3; i++) if (m & SDL_BUTTON_MASK(i + 1)) s.buttons |= g_mouse_buttons[i];
+        if (s.buttons & PadR1) { u8 x, y; g_aim.pay(x, y); if (x != 128) s.rx = x; if (y != 128) s.ry = y; }
+        else g_aim.forget();
+    }
     if (!g_pad) return;
     for (auto& [n, bit] : kButtons) {
         const PadInput& in = g_pad_map.at(n);
         if (in.button != SDL_GAMEPAD_BUTTON_INVALID ? SDL_GetGamepadButton(g_pad, in.button) : SDL_GetGamepadAxis(g_pad, in.trigger) > 8000) s.buttons |= bit;
-    }    auto stick = [&](SDL_GamepadAxis ax, SDL_GamepadAxis ay, u8& x, u8& y) {
+    }
+    auto stick = [&](SDL_GamepadAxis ax, SDL_GamepadAxis ay, u8& x, u8& y) {
         float fx = SDL_GetGamepadAxis(g_pad, ax) / 32767.0f, fy = SDL_GetGamepadAxis(g_pad, ay) / 32767.0f;
         if (fx * fx + fy * fy < g_dead_zone * g_dead_zone) return;
         x = (u8)std::clamp(128 + fx * 127.5f, 0.0f, 255.0f); y = (u8)std::clamp(128 + fy * 127.5f, 0.0f, 255.0f);
@@ -82,6 +101,20 @@ void read_input(PadState& s) {
 }
 void rumble(u8 small_motor, u8 large_motor) {
     if (g_pad && g_rumble) SDL_RumbleGamepad(g_pad, (Uint16)(large_motor * 257), small_motor ? 0xffff : 0, 1000);
+}
+
+void capture(bool on) {
+    if (on == g_captured) return;
+    g_captured = on;
+    g_aim.forget();
+    SDL_SetWindowRelativeMouseMode(g_window, on);
+}
+bool wanted_pad(SDL_JoystickID id) {            // the chosen one, or any
+    const char* n = SDL_GetGamepadNameForID(id);
+    return g_set.get("controller") == "auto" || (n && g_set.get("controller") == n);
+}
+void open_pad(SDL_JoystickID id) {
+    if ((g_pad = SDL_OpenGamepad(id))) printf("controller: %s\n", SDL_GetGamepadName(g_pad));
 }
 
 float screen_rate() {
@@ -123,14 +156,18 @@ void events(u64 pictures) {
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
             printf("window: now %dx%d\n", e.window.data1, e.window.data2);
             gfx_submit([w = (u32)e.window.data1, h = (u32)e.window.data2] { render_resize(w, h); }); break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST: capture(false); break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: if (g_mouse && e.button.button == SDL_BUTTON_LEFT) capture(true); break;
+        case SDL_EVENT_MOUSE_MOTION: if (g_captured) g_aim.moved(e.motion.xrel * g_mouse_x, e.motion.yrel * g_mouse_y); break;
         case SDL_EVENT_KEY_DOWN:
+            if (e.key.key == SDLK_ESCAPE) capture(false);
             if (!e.key.repeat && (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))) {
                 g_fullscreen = !g_fullscreen;
                 SDL_SetWindowFullscreen(g_window, g_fullscreen);
             }
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
-            if (!g_pad && (g_pad = SDL_OpenGamepad(e.gdevice.which))) printf("controller: %s\n", SDL_GetGamepadName(g_pad));
+            if (!g_pad) { if (wanted_pad(e.gdevice.which)) open_pad(e.gdevice.which); else printf("controller: %s is not the chosen one\n", SDL_GetGamepadNameForID(e.gdevice.which)); }
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
             if (g_pad && SDL_GetGamepadID(g_pad) == e.gdevice.which) { SDL_CloseGamepad(g_pad); g_pad = nullptr; printf("controller removed\n"); }
@@ -150,9 +187,12 @@ void failed(const char* text) {
 }
 } // namespace
 
-int main(int argc, char** argv) {
-    const bool given = argc > 1 && std::string(argv[1]) != "-";
-    g_root = given ? pk::path_of(argv[1]) : pk::find_root(fs::path(argv[0]));
+int main(int, char**) {
+    const std::vector<std::string> args = pk::arguments();
+    const size_t argc = args.size();
+    if (argc > 5 && args[2] == "--picture") return make_picture(pk::path_of(args[1]), args[3], strtoull(args[4].c_str(), nullptr, 10), pk::path_of(args[5]));
+    const bool given = argc > 1 && args[1] != "-";
+    g_root = given ? pk::path_of(args[1]) : pk::find_root(pk::program_file());
     const fs::path exe = "assets/extracted/files/SLUS_204.78", disc = "assets/extracted/disc/game.bin";
     std::error_code e;
     fs::create_directories(g_root / "logs", e);
@@ -241,7 +281,7 @@ int main(int argc, char** argv) {
     printf("save: card '%s'\n", card.c_str());
     if (!services_open_disc((g_root / disc).c_str()) || !memcard_open_folder((g_root / "saves" / card).c_str()) || !rt_load_game((g_root / exe).c_str(), 0))
         return refuse("The game files could not be opened. See logs/game.log.");
-    if (const char* map = argc > 2 ? argv[2] : getenv("PK_FIRST_MAP")) rt_first_map(map);        // development aid
+    if (const char* map = argc > 2 ? args[2].c_str() : getenv("PK_FIRST_MAP")) rt_first_map(map);        // development aid
     kernel_boot([](Ctx& c) {
         rt_dispatch(c, g_entry);
         rt_stop("the program ended", c.r[2].uw[0], 0);

@@ -21,6 +21,7 @@ user's CHD -> extract_disc.py -> code_survey.py -> recompile.py     -> C++ -> cl
 | `engine/gfx/render_d3d11.cpp` | Direct3D 11 renderer. Knows nothing about the console |
 | `engine/media/` | MPEG-2 decoder and video player, written for this project |
 | `engine/app/main.cpp` | The game window: SDL3 for window, input and sound output |
+| `engine/app/mouse.h` | Aiming with the mouse |
 | `engine/guest/boot_probe.cpp` | Development tool without a window: tests, pictures, sound recording |
 
 ## How graphics work, and where the boundary is
@@ -108,8 +109,8 @@ the program), game program present, save card present, folders writable.
 | `launcher/facts.h` | Texts of the first page, each checked in the disc, the program or a run |
 | `launcher/main.cpp` | Window (SDL3), and `--test <script>`, which drives the same pages without a window |
 
-The launcher's pictures are made from the player's own disc by `tools/scripts/launcher_art.ps1` and stay on that
-computer. Without them it draws simple shapes and ordinary letters.
+The launcher's pictures are made from the player's own disc by the launcher itself (`art.cpp`) after the
+installation: it runs `PKGame.exe <root> --picture <map> <number> <folder>` a few times, unseen. They stay on that computer. Without them it draws simple shapes and ordinary letters.
 
 **Mods and the disc.** The game walks the disc's index by itself for level files. For a replaced file the entry of the index is
 changed as it is read, and points to sectors beyond the end of the disc that are served from the mod.

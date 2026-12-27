@@ -237,6 +237,16 @@ int main(int argc, char** argv) {
         services_on_text(tour_text);
         pad_set_source([](PadState& s) { tour_pad(s); }, [](u8, u8) {});
     }
+    // PK_STICK=<first picture>:<pictures>:<x>:<y>:<left x>:<left y>:<buttons, hexadecimal> holds the sticks and buttons; the direction of the camera is printed around it.
+    static struct { unsigned long long at, n; int x, y, lx, ly; unsigned b; } stick;
+    if (const char* k = getenv("PK_STICK")) {
+        if (sscanf(k, "%llu:%llu:%d:%d:%d:%d:%x", &stick.at, &stick.n, &stick.x, &stick.y, &stick.lx, &stick.ly, &stick.b) != 7) { puts("cannot understand PK_STICK"); return 1; }
+        pad_set_source([](PadState& s) {
+            const u64 t = kernel_vblanks();
+            for (auto& p : g_presses) if (t >= p.frame && t < p.frame + 6) s.buttons |= p.button;
+            if (t >= stick.at && t < stick.at + stick.n) { s.rx = (u8)stick.x; s.ry = (u8)stick.y; s.lx = (u8)stick.lx; s.ly = (u8)stick.ly; s.buttons |= (u16)stick.b; }
+        }, [](u8, u8) {});
+    }
     if (const char* m = getenv("PK_MODS")) mods_open(m, getenv("PK_DUMP") != nullptr);    // folder that holds mods and config
     if (!services_open_disc(argv[2])) { puts("cannot open disc image"); return 1; }
     if (!memcard_open_folder(argv[3])) { puts("cannot open memory card folder"); return 1; }
@@ -313,6 +323,13 @@ int main(int argc, char** argv) {
         for (auto& k : pokes) if (k.at == n) { wr<u32>(k.addr, k.value); printf("poke %x = %x at %llu\n", k.addr, k.value, (unsigned long long)n); }
         for (auto& g : goes) if (n >= g.at && !g.done) place_hero_step(g.x, g.y, g.z, g.done);
         tour_picture();
+        if (stick.n && n >= stick.at && n <= stick.at + stick.n && (n - stick.at) % 15 == 0) {
+            const u32 m = rd<u32>(rd<u32>(rd<u32>(0xB433C0u + 4) + 12) + 0x20) + 0x40;       // place of the camera, and of the hero
+            const u32 h = rd<u32>(rd<u32>(rd<u32>(HERO + 4) + 12) + 0x20) + 0x40;
+            const float x = rd<float>(m) - rd<float>(h), y = rd<float>(m + 4) - rd<float>(h + 4), z = rd<float>(m + 8) - rd<float>(h + 8);
+            printf("camera: %.2f degrees around the hero, %.2f above, distance %.2f; hero at %.2f %.2f %.2f; looks %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f\n", atan2(y, x) * 57.29578, atan2(z, sqrt(x * x + y * y)) * 57.29578, sqrt(x * x + y * y + z * z), rd<float>(h), rd<float>(h + 4), rd<float>(h + 8),
+                   rd<float>(m - 64), rd<float>(m - 60), rd<float>(m - 56), rd<float>(m - 48), rd<float>(m - 44), rd<float>(m - 40), rd<float>(m - 32), rd<float>(m - 28), rd<float>(m - 24));
+        }
         watch_picture(n);
         for (u64 f : dumps) if (f == n) {
             FILE* o = fopen((prefix + std::to_string(n) + ".ram").c_str(), "wb");

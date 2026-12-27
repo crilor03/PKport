@@ -44,6 +44,7 @@ void Canvas::scaled(int width, int height, float scale) {
     pw = std::max(width, 1); ph = std::max(height, 1); k = scale;
     w = pw / k; h = ph / k;
 }
+void Canvas::reload() { drop(); glyphs.clear(); read_letters(); }
 void Canvas::clear() { const D2D1_COLOR_F none = {0, 0, 0, 0}; rt->Clear(&none); }
 bool Canvas::pixels(uint32_t& width, uint32_t& height, std::vector<uint32_t>& rgba) {
     if (!memory) return false;

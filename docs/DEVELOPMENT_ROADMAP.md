@@ -15,10 +15,9 @@
 | 11 | PC options | Resolution, widescreen, high refresh rate | Done, set in `config/game.ini` |
 | 12 | Launcher, mods, saves | Every section connected to the engine | Done in a development build. Still to do by a person: a controller in the launcher, the look and the sound by ear |
 | 13 | RetroAchievements (Casual only) | Official set unlocks in real play | Built and tested against a pretend server; the site knows the disc. **Still open: a login with a real account and a first real unlock** |
-| 14 | Final validation | Section 8 of the brief passes; then `PK Launcher.exe` | **Next** |
+| 14 | Final validation | Section 8 of the brief passes; then `PK Launcher.exe` | Release candidate 0.14 in `dist`; see `VALIDATION.md` |
 
 What milestone 10 proves and what it does not: `tests/playthrough.txt` carries the hero to each exit and marks fights as
 won. The paths between start and exit were exercised only by a random automatic player, which does not get far. Puzzles,
 platforms and complete fights still need a person.
-The launcher follows the sketch in `reference/layout_PK.png`. For milestone 14: make its pictures during installation, without
-the development tool.
+The launcher follows the sketch in `reference/layout_PK.png`. 

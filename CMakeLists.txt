@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(PKPort LANGUAGES C CXX)
+project(PKPort LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,7 +20,7 @@ target_compile_options(pk_game PRIVATE -O1 -g0 -fno-strict-aliasing -fwrapv -ffp
 # Settings, mods, saves, installation: used by the game and by the launcher.
 add_library(pk_core STATIC engine/core/base.cpp engine/core/mods.cpp engine/core/saves.cpp engine/core/install.cpp engine/core/image.cpp)
 target_include_directories(pk_core PUBLIC engine/core)
-target_link_libraries(pk_core PUBLIC bcrypt windowscodecs ole32 uuid)
+target_link_libraries(pk_core PUBLIC shell32 bcrypt windowscodecs ole32 uuid)
 target_compile_options(pk_core PRIVATE -O2 -Wall)
 
 # RetroAchievements: the official library, and what the game and the launcher share around it.
@@ -36,6 +36,10 @@ add_library(pk_ra STATIC engine/achievements/ra.cpp engine/achievements/session.
 target_include_directories(pk_ra PUBLIC engine/achievements)
 target_link_libraries(pk_ra PUBLIC pk_core rcheevos winhttp crypt32 winpthread)
 target_compile_options(pk_ra PRIVATE -O2 -Wall)
+add_executable(mouse_test tests/mouse_test.cpp)
+target_include_directories(mouse_test PRIVATE engine/app engine/guest)
+target_compile_options(mouse_test PRIVATE -O1 -Wall -msse4.1)
+target_link_options(mouse_test PRIVATE -static)
 add_executable(ra_test tests/ra_test.cpp)
 target_link_libraries(ra_test PRIVATE pk_ra)
 target_compile_options(ra_test PRIVATE -O1 -Wall)
@@ -71,15 +75,38 @@ target_link_options(guest_math_test PRIVATE -static)
 
 # The game with window, input and sound.
 set(PK_SDL "${CMAKE_SOURCE_DIR}/third_party/sdl3/SDL3-3.4.22/x86_64-w64-mingw32")
-add_executable(pk_game_dev WIN32 engine/app/main.cpp engine/app/popups.cpp engine/ui/canvas.cpp)
+add_executable(pk_game_dev WIN32 engine/app/main.cpp engine/app/popups.cpp engine/app/pictures.cpp engine/ui/canvas.cpp)
 target_include_directories(pk_game_dev PRIVATE engine/ui "${PK_SDL}/include")
 target_link_libraries(pk_game_dev PRIVATE pk_runtime pk_ra d2d1 dwrite "${PK_SDL}/lib/libSDL3.dll.a")
 target_compile_options(pk_game_dev PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)
 target_link_options(pk_game_dev PRIVATE -static -Wl,--stack,67108864)
 add_custom_command(TARGET pk_game_dev POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PK_SDL}/bin/SDL3.dll" "$<TARGET_FILE_DIR:pk_game_dev>")
 # The launcher. The final PK Launcher.exe is only made after the last milestone.
-add_executable(pk_launcher_dev WIN32 launcher/main.cpp launcher/app.cpp launcher/pages.cpp launcher/achievements.cpp launcher/ui.cpp engine/ui/canvas.cpp)
+add_executable(pk_launcher_dev WIN32 launcher/main.cpp launcher/app.cpp launcher/pages.cpp launcher/achievements.cpp launcher/art.cpp launcher/ui.cpp engine/ui/canvas.cpp)
 target_include_directories(pk_launcher_dev PRIVATE launcher engine/ui "${PK_SDL}/include")
 target_link_libraries(pk_launcher_dev PRIVATE pk_core pk_ra d2d1 dwrite shell32 "${PK_SDL}/lib/libSDL3.dll.a")
 target_compile_options(pk_launcher_dev PRIVATE -O2 -Wall)
 target_link_options(pk_launcher_dev PRIVATE -static)
+
+# The programs that go to dist (tools/scripts/package.ps1): the same code, with names, icon and version, without symbols.
+foreach(pair "pk_game_dev|PKGame|PK: Out of the Shadows, native port" "pk_launcher_dev|PK Launcher|PK Launcher")
+  string(REPLACE "|" ";" pair "${pair}")
+  list(GET pair 0 from)
+  list(GET pair 1 name)
+  list(GET pair 2 text)
+  string(REPLACE "_dev" "_release" target ${from})
+  get_target_property(code ${from} SOURCES)
+  get_target_property(folders ${from} INCLUDE_DIRECTORIES)
+  get_target_property(libraries ${from} LINK_LIBRARIES)
+  get_target_property(flags ${from} COMPILE_OPTIONS)
+  get_target_property(links ${from} LINK_OPTIONS)
+  configure_file(src/version.rc.in "${CMAKE_BINARY_DIR}/${target}.rc" @ONLY)
+  add_executable(${target} WIN32 EXCLUDE_FROM_ALL ${code} "${CMAKE_BINARY_DIR}/${target}.rc")
+  target_include_directories(${target} PRIVATE ${folders} src)
+  target_link_libraries(${target} PRIVATE ${libraries})
+  target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${flags}>)
+  target_link_options(${target} PRIVATE ${links} -s)
+  set_target_properties(${target} PROPERTIES OUTPUT_NAME "${name}" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/build/release")
+endforeach()
+add_custom_target(release DEPENDS pk_game_release pk_launcher_release
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PK_SDL}/bin/SDL3.dll" "${CMAKE_SOURCE_DIR}/build/release")

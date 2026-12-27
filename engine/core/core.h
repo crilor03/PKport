@@ -11,12 +11,14 @@
 
 namespace pk {
 namespace fs = std::filesystem;
-inline constexpr const char* kEngineVersion = "0.13";
+inline constexpr const char* kEngineVersion = "0.14";
 inline constexpr const char* kGameVersion = "SLUS-20478 1.00";
 
 // --- text and files (all text is UTF-8) ---------------------------------------
 std::string utf8(const fs::path& p);
 fs::path path_of(const std::string& utf8);
+std::vector<std::string> arguments();                                // of this program; main's own lose accents
+fs::path program_file();
 bool read_text(const fs::path& p, std::string& out);
 bool write_text(const fs::path& p, const std::string& text);        // through a second file: never half written
 std::string sha256(const fs::path& p);                              // empty when it cannot be read

@@ -8,17 +8,17 @@ $dir = "temp\launcher_$(Get-Date -Format yyyyMMddHHmmss)"
 $u = New-Object Text.UTF8Encoding $false
 $script:checks = 0; $script:bad = 0
 function Check($name, $ok) { $script:checks++; if ($ok) { "ok    $name" } else { "FAIL  $name"; $script:bad++ } }
-function New-Root($name, [switch]$Data) {
+function New-Root($name, [switch]$Data, [switch]$NoArt) {
     $r = "$root\$dir\$name"
     foreach ($d in 'config', 'mods', 'saves', 'logs', 'assets\extracted\disc', 'assets\extracted\files', 'assets\processed\launcher') { New-Item -ItemType Directory -Force "$r\$d" | Out-Null }
     if ($Data) { foreach ($f in 'assets\extracted\disc\game.bin', 'assets\extracted\files\SLUS_204.78') { New-Item -ItemType HardLink -Path "$r\$f" -Target "$root\$f" | Out-Null } }
-    if (Test-Path assets\processed\launcher) { Copy-Item assets\processed\launcher\*.png "$r\assets\processed\launcher" }
+    if (-not $NoArt -and (Test-Path assets\processed\launcher)) { Copy-Item assets\processed\launcher\*.png "$r\assets\processed\launcher" }
     [IO.File]::WriteAllText("$r\config\game.ini", "language = en`n", $u)
     $r
 }
 function Start-Launcher($exe, $r, $name, $lines) {
     [IO.File]::WriteAllText("$root\$dir\$name.txt", ($lines -join "`n"), $u)
-    Start-Process $exe -PassThru -WindowStyle Hidden -RedirectStandardOutput "$dir\$name.log" -ArgumentList '--root', $r, '--test', "$dir\$name.txt"
+    Start-Process $exe -PassThru -WindowStyle Hidden -RedirectStandardOutput "$dir\$name.log" -ArgumentList '--root', "`"$r`"", '--test', "$dir\$name.txt"
 }
 New-Item -ItemType Directory -Force $dir | Out-Null
 $launcher = "$root\build\dev\pk_launcher_dev.exe"
@@ -71,9 +71,9 @@ $p3 = Start-Launcher $launcher $g 'settings' @(
     'click nav:settings', 'blocked settings:apply', 'click set0:fullscreen>', 'see Full screen, borderless', 'blocked set0:size>', 'click set0:frame_rate>', 'click set0:vsync', "shot $dir/settings.png",
     'click nav:home', 'see Keep the changes?', 'click dialog2', 'see SETTINGS', 'quit no', 'click dialog2', 'click settings:apply', 'see Settings saved.',
     'click tab:1', 'click set1:texture_filter>', "shot $dir/graphics.png", 'click tab:2', 'at set2:volume_music 0.5', 'see 50%', 'click set2:audio_device>', "shot $dir/sound.png",
-    'click tab:3', 'click set3:key_cross', "shot $dir/press.png", 'key F', 'see changed places', "shot $dir/keys.png", 'click set3:key_l1', 'key Escape', 'click tab:4', 'see 15%', 'click set4:pad_cross', 'pad b', 'click set4:rumble', "shot $dir/controller.png",
-    'click settings:apply', 'click set4:rumble', 'click settings:cancel', 'blocked settings:cancel',
-    'click tab:5', 'click set5:language>', 'see IMPOSTAZIONI', 'click settings:apply', "shot $dir/generale.png",
+    'click tab:3', 'click set3:key_cross', "shot $dir/press.png", 'key F', 'see changed places', "shot $dir/keys.png", 'click set3:key_l1', 'key Escape', 'click tab:4', 'click set4:mouse_invert', 'click set4:mouse_right>', "shot $dir/mouse.png", 'click tab:5', 'see 15%', 'click set5:pad_cross', 'pad b', 'click set5:rumble', "shot $dir/controller.png",
+    'click settings:apply', 'click set5:rumble', 'click settings:cancel', 'blocked settings:cancel',
+    'click tab:6', 'click set6:language>', 'see IMPOSTAZIONI', 'click settings:apply', "shot $dir/generale.png",
     'click nav:home', 'see LO SAPEVI?', 'see GIOCA', "shot $dir/home_it.png", 'click nav:saves', 'see SALVATAGGI', "shot $dir/saves_it.png", 'click nav:mods', 'see ANCORA NESSUN MOD',
     'size 1920 1200', "shot $dir/big.png", 'size 2560 1080', 'click nav:home', "shot $dir/wide.png", 'size 800 600', 'click nav:settings', "shot $dir/small.png", 'size 1280 720',
     'click nav:home', 'key Down', 'key Right', "shot $dir/by_keys.png", 'quit yes')
@@ -88,12 +88,12 @@ $b2 = New-Root 'broken' -Data
 $p5 = Start-Launcher "$root\$dir\broken\pk_launcher_dev.exe" $b2 'ends' @('click play', 'wait The game ended unexpectedly', "shot $dir/ended.png", 'click dialog1', 'see PLAY')
 
 # --- installation from the disc image (only read), a wrong file, then PLAY
-$i = New-Root 'install'
+$i = New-Root ('install ' + [char]0xE8 + ' prova') -NoArt       # a name with a space and an accent
 New-Item -ItemType Directory -Force "$i\tools\mame" | Out-Null
 New-Item -ItemType HardLink -Path "$i\tools\mame\chdman.exe" -Target "$root\tools\mame\chdman.exe" | Out-Null
 $chd = (Get-ChildItem $root -Filter *.chd | Select-Object -First 1).FullName
 [IO.File]::WriteAllText("$root\$dir\wrong.chd", 'this is not a disc', $u)
-$steps = @('see INSTALL THE GAME', 'blocked play', "shot $dir/install.png", "disc $dir/wrong.chd", 'wait is damaged or is not a CHD file', 'click dialog0', "disc $chd", 'pause 2500', "shot $dir/installing.png", 'wait The game is ready.', "shot $dir/ready.png")
+$steps = @('see INSTALL THE GAME', 'blocked play', "shot $dir/install.png", "disc $dir/wrong.chd", 'wait is damaged or is not a CHD file', 'click dialog0', "disc $chd", 'pause 2500', "shot $dir/installing.png", 'wait The game is ready.', 'wait Preparing the pictures', 'wait pictures made: 14', "shot $dir/ready.png")
 $other = [bool](Get-Process PKGame, pk_game_dev -ErrorAction SilentlyContinue)
 if (-not $NoGame -and -not $other) { $steps += @('click nav:settings', 'click set0:size>', 'click tab:1', 'click set1:texture_filter>', 'click tab:2', 'click set2:audio_device>', 'click settings:apply',
     'click nav:saves', 'click saves:new', 'click dialog0', 'click saves:new', 'click dialog0', 'click card:use', "mod $dir/blue-ring.zip", 'wait is installed', 'click nav:mods', 'click mod:blue-ring:on', 'click play', 'wait RUNNING', "shot $dir/running.png", 'blocked play', 'close', 'wait Welcome back.', 'see PLAY') }
@@ -102,7 +102,7 @@ $p6 = Start-Launcher $launcher $i 'install' $steps
 
 $all = $p1, $p2, $p3, $p4, $p5, $p6
 $all | ForEach-Object { $null = $_.Handle }
-$all | Wait-Process -Timeout 100 -ErrorAction SilentlyContinue
+$all | Wait-Process -Timeout 240 -ErrorAction SilentlyContinue
 $n = 0
 foreach ($name in 'mods', 'saves', 'settings', 'alone', 'ends', 'install') {
     if (-not $all[$n].HasExited) { $all[$n].Kill() }
@@ -115,7 +115,7 @@ foreach ($name in 'mods', 'saves', 'settings', 'alone', 'ends', 'install') {
 $list = (Get-Content "$m\config\mods.json" -Raw | ConvertFrom-Json).mods
 Check 'order, switches and options of the mods are kept' ((($list | ForEach-Object { $_.id }) -join ',') -eq 'blue-ring,big-pack' -and $list[0].enabled -and $list[1].enabled -and $list[0].options.tone -eq 'dark' -and -not (Test-Path "$m\mods\add-on"))
 $ini = Get-Content "$g\config\game.ini" -Raw
-Check 'settings are written' (@('fullscreen = 1', 'frame_rate = 60', 'vsync = 0', 'texture_filter = sharp', 'volume_music = 0.5', 'key_cross = F', 'key_square = Space', 'pad_cross = b', 'pad_circle = a', 'rumble = 0', 'language = it') | Where-Object { $ini -notmatch "(?m)^$([regex]::Escape($_))\s*$" }).Count.Equals(0)
+Check 'settings are written' (@('fullscreen = 1', 'frame_rate = 60', 'vsync = 0', 'texture_filter = sharp', 'volume_music = 0.5', 'key_cross = F', 'key_square = Space', 'pad_cross = b', 'pad_circle = a', 'rumble = 0', 'mouse_invert = 1', 'mouse_right = l2', 'language = it') | Where-Object { $ini -notmatch "(?m)^$([regex]::Escape($_))\s*$" }).Count.Equals(0)
 if ($Sample) { Check 'the deleted card has a backup and the first one is still there' ((Test-Path "$s\saves\backups\memcard2\*\BASLUS-20478pksave") -and (Test-Path "$s\saves\memcard1\BASLUS-20478pksave")) }
 $same = (Get-FileHash "$i\assets\extracted\disc\game.bin").Hash -eq (Get-FileHash assets\extracted\disc\game.bin).Hash
 Check 'the installed data is the same as in the project' $same

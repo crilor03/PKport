@@ -101,6 +101,7 @@ void App::open(const fs::path& r) {
     read_saves();
     look_at_devices();
     read_achievements();
+    make_art();
     fact = (int)(GetTickCount64() / 1000 % 10);
 }
 void App::update() {
@@ -136,6 +137,7 @@ void App::update() {
         }
     }
     synchronised();
+    art_made();
     if (!game) return;
     if ((poll += ui.dt) < 0.25f) return;
     poll = 0;
@@ -196,6 +198,11 @@ void App::look_at_devices() {
     }
     if (SDL_AudioDeviceID* list = SDL_GetAudioPlaybackDevices(&n)) {
         for (int i = 0; i < n; i++) if (const char* name = SDL_GetAudioDeviceName(list[i])) sounds.push_back(name);
+        SDL_free(list);
+    }
+    pads.clear();
+    if (SDL_JoystickID* list = SDL_GetGamepads(&n)) {
+        for (int i = 0; i < n; i++) if (const char* name = SDL_GetGamepadNameForID(list[i]); name && std::find(pads.begin(), pads.end(), name) == pads.end()) pads.push_back(name);
         SDL_free(list);
     }
     static const std::pair<int, int> usual[] = {{640, 480}, {960, 720}, {1280, 720}, {1280, 800}, {1280, 960}, {1600, 900}, {1680, 1050}, {1920, 1080}, {1920, 1200}, {2560, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
@@ -312,6 +319,7 @@ void App::install(const fs::path& chd) {
         }, m);
         return [this, ok, m] {
             installed = pk::check_installation(root);
+            make_art();
             if (ok) tell(tr("The game is ready.", "Il gioco è pronto."));
             else complain(tr("The game was not installed", "Il gioco non è stato installato"), local(m));
         };

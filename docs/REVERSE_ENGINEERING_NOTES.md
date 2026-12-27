@@ -111,6 +111,10 @@ In memory: a level file offset `x` is at `level base + x - 4` (`0xDEE5F0` in eve
 - Vertex unit memory: `0`-`3` picture to clip space, `36`-`39` object to picture, `40`-`43` object to view, `44`-`51`
   planes and bounding sphere, `35.w` clipping class. Input: count, positions from `+1`, texture coordinates from `+121`.
 
+- There is no free camera. R1 goes to first person; only then the sticks turn the view, right and left stick alike, at four
+  fixed speeds (degrees per picture at 59.94 Hz): 0.1 from 64 steps off the middle, 0.5 from 84, 1.5 from 108, 2.6 from 125.
+  R2 moves the camera a little closer. Measured with `PK_STICK`.
+
 ## Videos
 
 `.PSS` holds MPEG-2 (640x448, 30 pictures per second, progressive) and stereo ADPCM at 22050 Hz in packets marked

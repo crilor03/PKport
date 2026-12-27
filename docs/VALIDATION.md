@@ -1,0 +1,39 @@
+# Final validation, 2026-12-27, version 0.14
+
+"Automatic" means a test in `tests` that can be repeated. "By hand" means that only a person can settle it.
+
+| Requirement | Result | How it was checked |
+|---|---|---|
+| **Native game** | | |
+| The native program works, without an emulator | Yes | `run_all.ps1`; the program contains translated code, no interpreter |
+| Original data is loaded correctly | Yes | All 15 maps, 5 films, pictures compared (`levels`, `video`, `picture`) |
+| Core gameplay works | Automatic only | Walking, aiming, attack seen in pictures; a random player for 40 seconds at top speed in each of the 13 levels without a fault (`soak_test.ps1`) |
+| Progression works | Automatic only | One continuous game from the menu to the credits. **The hero is carried to each exit and fights are marked as won**; everything after that is the original game |
+| **A person plays the story from start to end** | **Open, by hand** | Paths, puzzles and whole fights have not been played |
+| Save and load | Yes | `card_and_pad`, `playthrough`, `pc_side` |
+| Keyboard | Yes | Key messages to the real window |
+| Mouse | Arithmetic and speeds only | `mouse_test`; turning speeds measured in the game. **Open, by hand**: the feel in the window |
+| Controller | Layout and service only | **Open, by hand**: a physical controller |
+| Sound | Measured, not listened to | **Open, by hand** |
+| Speed | Yes | 1920x1080: 59.9 steps per second always; 60, 90, 142 and 144 pictures per second as set (`speed_test.ps1`). With another game running beside it, 144 dropped at times to about 70 to 120; the game's own speed did not change |
+| **Launcher** | | |
+| Navigation, layout of the sketch, all pages | Yes | About 230 scripted steps, pictures looked at (`launcher_test.ps1`) |
+| PLAY checks and starts the game | Yes | Also with a missing program, a program that ends at once, a missing installation |
+| Settings reach the game | Yes | Window, sound device, card, mod, limit of pictures, texture filter |
+| Mods | Yes | Textures, sounds, music, a level file, in the running game (`mods_test.ps1`) |
+| Saves | Yes | `core_test`, launcher |
+| File dialogs, dropping files on the window | **Open, by hand** | The tests hand the file over directly |
+| **RetroAchievements** | | |
+| The disc is identified | Yes | The real site knows it |
+| Conditions are judged on the game's memory, cards appear, casual only | Yes, with a pretend server | `ra_test.ps1` |
+| **The official set is retrieved; a first real unlock** | **Open, by hand** | Needs the login of the player |
+| **Project** | | |
+| The CHD is untouched | Yes | SHA-256 `DCE24A3C...D051B2`, the same as on the first day |
+| The package works on its own | Yes | Unpacked in a new folder with a space and an accent in its name: installation from the disc image, pictures, PLAY up to the game's menu (`package_test.ps1`) |
+| No data of the game in the package | Yes | `package.ps1` and `package_test.ps1`. `PKGame.exe` is derived from the game's program and must not be distributed |
+
+## Why this is a release candidate
+
+The brief asks for a final program only when the game is finished and checked. Nothing known is broken or missing, but the open lines
+above cannot be settled by a machine. So the program is called 0.14, not 1.0. It becomes 1.0 when the story has been played through and a
+real achievement has been unlocked.

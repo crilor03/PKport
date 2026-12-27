@@ -61,7 +61,7 @@ void App::bar() {
         if (page == p) c.box({r.x + 10, 74, r.w - 20, 4}, yellow, 2);
         return mix(p == Page::Home ? white : white, yellow, k);
     };
-    const Color a = entry("nav:home", {14, 0, 124, 78}, Page::Home);
+    entry("nav:home", {14, 0, 124, 78}, Page::Home);
     // the game's own medallion
     const float big = 72 + 6 * ui.ease("logo", ui.hovered("nav:home") ? 1.0f : 0.0f);
     if (!c.picture("medal", {76 - big / 2, 39 - big / 2, big, big})) c.title("PK", 76, 22, 36, Color{1, 0.6f, 0.1f}, Align::Center);
@@ -119,6 +119,7 @@ void App::play_corner() {
         for (auto& x : cards) if (x.id == saved.get("save_card")) card = x.title;
         more = std::string(tr("Memory card: ", "Memory card: ")) + card + "  \u00b7  " + (on == 0 ? std::string(tr("No mods in use", "Nessun mod in uso")) : on == 1 ? std::string(tr("1 mod in use", "1 mod in uso")) : std::to_string(on) + tr(" mods in use", " mod in uso"));
     }
+    if (const std::string p = art_progress(); !p.empty()) more = p;
     if (note_left > 0) {
         const float a = std::min(1.0f, note_left * 2), nh = c.text_height(note, w - bw - 130, 16, true);
         Rect n = {40, h - 30 - nh - 24, w - bw - 80, nh + 24};
@@ -422,9 +423,9 @@ void App::card_details(Rect r, const pk::Card& x) {
 void App::settings() {
     const Rect r = content();
     head(tr("SETTINGS", "IMPOSTAZIONI"), r.x, r.y + 6, 28, yellow);
-    const char* names[] = {tr("DISPLAY", "SCHERMO"), tr("GRAPHICS", "GRAFICA"), tr("SOUND", "AUDIO"), tr("KEYBOARD", "TASTIERA"), "CONTROLLER", tr("GENERAL", "GENERALE")};
+    const char* names[] = {tr("DISPLAY", "SCHERMO"), tr("GRAPHICS", "GRAFICA"), tr("SOUND", "AUDIO"), tr("KEYBOARD", "TASTIERA"), "MOUSE", "CONTROLLER", tr("GENERAL", "GENERALE")};
     float y = r.y + 58;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 7; i++) {
         const std::string id = "tab:" + std::to_string(i);
         const Rect q = {r.x, y, 200, 46};
         if (ui.active(id, q)) { tab = i; }
@@ -448,7 +449,7 @@ void App::settings() {
 void App::setting_rows(Rect r) {
     struct Choice { std::string value, name; };
     const Rect view = r.in(20);
-    static float tall[6] = {};
+    static float tall[7] = {};
     const Rect in = ui.scroll("set" + std::to_string(tab) + ":", view, tall[tab]);
     float y = in.y;
     const float x = in.x, w = in.w, cx = x + w * 0.5f, cw = w * 0.5f - 4;
@@ -513,9 +514,22 @@ void App::setting_rows(Rect r) {
         std::vector<Choice> list = {{"auto", tr("Chosen by Windows", "Scelta da Windows")}};
         for (auto& s : sounds) list.push_back({s, s});
         pick("audio_device", tr("Sound device", "Uscita audio"), nullptr, list);
-    } else if (tab == 3 || tab == 4) {
-        const bool pad = tab == 4;
+    } else if (tab == 4) {
+        flag("mouse", tr("Aim with the mouse", "Mira con il mouse"), tr("While R1 is held: the game looks round only then", "Mentre tieni R1: il gioco si guarda intorno solo allora"));
+        slide("mouse_speed", tr("Speed", "Velocità"), nullptr, 3);
+        flag("mouse_invert", tr("Up and down swapped", "Su e giù invertiti"), nullptr);
+        const std::vector<Choice> what = {{"none", tr("Nothing", "Niente")}, {"cross", tr("Cross", "Croce")}, {"square", tr("Square", "Quadrato")}, {"circle", tr("Circle", "Cerchio")}, {"triangle", tr("Triangle", "Triangolo")}, {"l1", "L1"}, {"r1", tr("R1 (aim)", "R1 (mira)")}, {"l2", "L2"}, {"r2", "R2"}};
+        pick("mouse_left", tr("Left button", "Tasto sinistro"), nullptr, what);
+        pick("mouse_right", tr("Right button", "Tasto destro"), nullptr, what);
+        pick("mouse_middle", tr("Wheel button", "Tasto della rotella"), nullptr, what);
+        body(tr("Click once in the game's window to use the mouse; Esc gives it back.", "Fai clic nella finestra del gioco per usare il mouse; Esc lo libera."), {x, y, w, 0}, 14.5f, soft);
+        y += 30;
+    } else if (tab == 3 || tab == 5) {
+        const bool pad = tab == 5;
         if (pad) {
+            std::vector<Choice> which = {{"auto", tr("The first one", "Il primo collegato")}};
+            for (auto& p : pads) which.push_back({p, p});
+            pick("controller", "Controller", pads.empty() ? tr("None is connected now", "Ora non ce n'è nessuno collegato") : nullptr, which);
             slide("stick_dead_zone", tr("Stick dead zone", "Zona morta delle levette"), tr("Raise it if the hero moves by itself", "Alzala se l'eroe si muove da solo"), 0.9f);
             flag("rumble", tr("Vibration", "Vibrazione"), nullptr);
         }
@@ -523,7 +537,7 @@ void App::setting_rows(Rect r) {
         static const Row rows[] = {{"cross", "Cross", "Croce"}, {"square", "Square", "Quadrato"}, {"circle", "Circle", "Cerchio"}, {"triangle", "Triangle", "Triangolo"}, {"l1", "L1", "L1"}, {"r1", "R1", "R1"}, {"l2", "L2", "L2"}, {"r2", "R2", "R2"}, {"l3", "L3", "L3"}, {"r3", "R3", "R3"},
             {"start", "Start", "Start"}, {"select", "Select", "Select"}, {"up", "Directions: up", "Croce direz.: su"}, {"down", "Directions: down", "Croce direz.: giù"}, {"left", "Directions: left", "Croce direz.: sinistra"}, {"right", "Directions: right", "Croce direz.: destra"},
             {"stick_up", "Move: forward", "Movimento: avanti"}, {"stick_down", "Move: back", "Movimento: indietro"}, {"stick_left", "Move: left", "Movimento: sinistra"}, {"stick_right", "Move: right", "Movimento: destra"},
-            {"look_up", "Look: up", "Visuale: su"}, {"look_down", "Look: down", "Visuale: giù"}, {"look_left", "Look: left", "Visuale: sinistra"}, {"look_right", "Look: right", "Visuale: destra"}};
+            {"look_up", "Aim (with R1): up", "Mira (con R1): su"}, {"look_down", "Aim (with R1): down", "Mira (con R1): giù"}, {"look_left", "Aim (with R1): left", "Mira (con R1): sinistra"}, {"look_right", "Aim (with R1): right", "Mira (con R1): destra"}};
         body(pad ? tr("Choose a command, then press the button on the controller. Names are those of an Xbox controller; the sticks are always the sticks.", "Scegli un comando, poi premi il tasto sul controller. I nomi sono quelli di un controller Xbox; le levette restano le levette.")
                  : tr("Choose a command, then press the key. The buttons are named as on the console's controller.", "Scegli un comando, poi premi il tasto. I pulsanti hanno i nomi del controller della console."), {x, y, w, 0}, 14.5f, soft);
         y += 46;
@@ -546,7 +560,7 @@ void App::setting_rows(Rect r) {
         flag("achievements", "RetroAchievements", tr("Unlocks while playing, if you are logged in", "Sblocca mentre giochi, se hai fatto l'accesso"));
         flag("dump_assets", tr("Copy textures and sounds", "Copia texture e suoni"), tr("For making mods: while playing, they go to cache/dump", "Per creare mod: mentre giochi vanno in cache/dump"));
         y += 10;
-        body(std::string("PK Port ") + pk::kEngineVersion + tr(", development build. It runs the original game's code, translated for Windows, with your own copy of the data.", ", versione di sviluppo. Esegue il codice originale del gioco, tradotto per Windows, con la tua copia dei dati."), {x, y, w, 0}, 14.5f, soft);
+        body(std::string("PK Port ") + pk::kEngineVersion + tr(", unofficial. It runs the original game's code, translated for Windows, with your own copy of the data.", ", non ufficiale. Esegue il codice originale del gioco, tradotto per Windows, con la tua copia dei dati."), {x, y, w, 0}, 14.5f, soft);
         y += 50;
         if (ui.button(pre + "logs", {x, y, 240, 40}, tr("OPEN THE LOGS", "APRI I REGISTRI"), true, blue)) open_folder(root / "logs");
         y += 50;

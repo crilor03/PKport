@@ -100,14 +100,15 @@ static int run_script(App& app, const std::string& file) {
     return bad ? 1 : 0;
 }
 
-int main(int argc, char** argv) {
+int main(int, char**) {
+    const std::vector<std::string> args = pk::arguments();
     App app;
-    app.program = fs::absolute(pk::path_of(argv[0]));
+    app.program = pk::program_file();
     fs::path root;
     std::string script;
-    for (int i = 1; i + 1 < argc; i++) {
-        if (!strcmp(argv[i], "--root")) root = pk::path_of(argv[++i]);
-        else if (!strcmp(argv[i], "--test")) script = argv[++i];
+    for (size_t i = 1; i + 1 < args.size(); i++) {
+        if (args[i] == "--root") root = pk::path_of(args[++i]);
+        else if (args[i] == "--test") script = args[++i];
     }
     if (root.empty()) root = pk::find_root(app.program);
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");       // the click that brings the window forward also counts

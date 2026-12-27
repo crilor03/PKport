@@ -118,6 +118,14 @@ private:
     std::shared_ptr<Sync> sync;
     void read_achievements(), synchronise(), synchronised(), log_in();
     void login_form(Rect r), achievement_row(Rect r, const pk::ra::Item& i);
+    // pictures from the player's disc
+    struct Art { std::atomic<int> done{0}, made{0}; std::atomic<bool> finished{false}; };
+    std::shared_ptr<Art> art;
+    bool art_loaded = false;
+    bool art_missing() const;
+    void make_art(), art_made();
+    std::string art_progress() const;
+    std::vector<std::string> pads;                  // connected controllers
     // pages
     float page_age = 0, fact_age = 0;
     int fact = 0;
