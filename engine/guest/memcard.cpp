@@ -170,6 +170,7 @@ s32 read_file(u32 msg) {
 }
 } // namespace
 
+bool memcard_writing() { for (auto& o : g_open) if (o.f && o.write) return true; return false; }
 bool memcard_open_folder(const fs::path& path) {
     std::error_code e;
     fs::create_directories(path, e);

@@ -1,4 +1,4 @@
-// The mouse, for the one thing it suits in this game: aiming, while R1 is held. The game has no free camera.
+// The mouse, for the one thing it suits in this game: aiming, while R1 is held (the free camera has its own way).
 // It turns at four fixed speeds, whatever the stick says in between (measured: 0.1, 0.5, 1.5 and 2.6 degrees
 // per picture). The movement of the hand is paid out in those coins, so that the view turns as far as it asked.
 #pragma once

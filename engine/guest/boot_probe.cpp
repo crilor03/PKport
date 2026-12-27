@@ -1,5 +1,6 @@
 // Runs the original program from its entry point until a missing service or the
 // time limit stops it. Buttons can be pressed on schedule to get past screens.
+#include "camera.h"
 #include "frontend.h"
 #include "mod_layer.h"
 #include "render.h"
@@ -171,6 +172,16 @@ static void tour_pad(PadState& s) {
     u64 t = kernel_vblanks() - g_map_since;
     for (auto& k : g_tour) if (k.what == "tap" && k.map == g_map && t >= k.at && (t - k.at) % k.b < 6) s.buttons |= (u16)k.a;
 }
+// PK_ORBIT=<first picture>:<pictures>:<degrees> turns the camera's place round the hero in each of those pictures.
+static struct { unsigned long long at, n; float step; } g_orbit;
+static void orbit_picture(u64 now) {
+    if (!g_orbit.n || now < g_orbit.at || now >= g_orbit.at + g_orbit.n) return;
+    const u32 who = 0xB433C0, node = rd<u32>(rd<u32>(who + 4) + 12), dynamics = rd<u32>(who + 8), sector = rd<u32>(who + 0x20), hero = rd<u32>(rd<u32>(rd<u32>(HERO + 4) + 12) + 0x20) + 0x40;
+    const u32 m = rd<u32>(node + 0x20) + 0x40;
+    const float a = g_orbit.step / 57.29578f, x = rd<float>(m) - rd<float>(hero), y = rd<float>(m + 4) - rd<float>(hero + 4);
+    const float nx = rd<float>(hero) + x * std::cos(a) - y * std::sin(a), ny = rd<float>(hero + 4) + x * std::sin(a) + y * std::cos(a), z = rd<float>(m + 8);
+    for (u32 at : {rd<u32>(node + 0x20) + 0x40, rd<u32>(node + 0x24) + 0x40, dynamics + 0xCC, dynamics + 0x12C, dynamics + 0x2FC, dynamics + 0x35C, sector + 8}) { wr<float>(at, nx); wr<float>(at + 4, ny); wr<float>(at + 8, z); }
+}
 static void tour_picture() {
     u64 t = kernel_vblanks() - g_map_since;
     for (auto& k : g_tour) {
@@ -241,8 +252,10 @@ int main(int argc, char** argv) {
     static struct { unsigned long long at, n; int x, y, lx, ly; unsigned b; } stick;
     if (const char* k = getenv("PK_STICK")) {
         if (sscanf(k, "%llu:%llu:%d:%d:%d:%d:%x", &stick.at, &stick.n, &stick.x, &stick.y, &stick.lx, &stick.ly, &stick.b) != 7) { puts("cannot understand PK_STICK"); return 1; }
+        static bool bot = argc > 5 && std::string(argv[5]).starts_with("bot:");     // the automatic player until then
         pad_set_source([](PadState& s) {
             const u64 t = kernel_vblanks();
+            if (bot && t < stick.at) return g_bot.read(s);
             for (auto& p : g_presses) if (t >= p.frame && t < p.frame + 6) s.buttons |= p.button;
             if (t >= stick.at && t < stick.at + stick.n) { s.rx = (u8)stick.x; s.ry = (u8)stick.y; s.lx = (u8)stick.lx; s.ly = (u8)stick.ly; s.buttons |= (u16)stick.b; }
         }, [](u8, u8) {});
@@ -268,18 +281,21 @@ int main(int argc, char** argv) {
     };
     static std::vector<u64> shots = list("PK_SHOTS"), dumps = list("PK_DUMP_RAM"), traces = list("PK_TRACE");
     static std::string prefix = std::string(getenv("PK_SHOT_DIR") ? getenv("PK_SHOT_DIR") : "temp") + "/" + (argc > 6 ? argv[6] : "MAP1") + "_";
-    struct Poke { u64 at; u32 addr, value; };
+    struct Poke { u64 at; u32 addr, value; bool hold; };
     static std::vector<Poke> pokes;
     if (const char* p = getenv("PK_POKE")) while (*p) {
         Poke k{};
         int used = 0;
         unsigned long long at;
-        if (sscanf(p, "%llu:%x=%x%n", &at, &k.addr, &k.value, &used) != 3) { puts("cannot understand PK_POKE"); return 1; }
+        if (sscanf(p, "%llu+:%x=%x%n", &at, &k.addr, &k.value, &used) == 3) k.hold = true;    // from there on, in every picture
+        else if (sscanf(p, "%llu:%x=%x%n", &at, &k.addr, &k.value, &used) != 3) { puts("cannot understand PK_POKE"); return 1; }
         k.at = at;
         pokes.push_back(k);
         p += used;
         if (*p == ',') p++;
     }
+    if (getenv("PK_CAMERA")) camera_enable(true);
+    if (const char* o = getenv("PK_ORBIT")) sscanf(o, "%llu:%llu:%f", &g_orbit.at, &g_orbit.n, &g_orbit.step);
     if (const char* w = getenv("PK_WATCH")) { unsigned long long at = 0; sscanf(w, "%llu:%x", &at, &g_watch.addr); g_watch.at = at; }
     // PK_GO="1500:76.87:6.86:10.47" carries the hero to that place at that frame.
     struct Go { u64 at; float x, y, z; bool done; };
@@ -306,7 +322,7 @@ int main(int argc, char** argv) {
     if (!shots.empty() && !render_open(nullptr, 0, 0, options)) return 1;
     kernel_on_vblank([](u64 n) {
         if (!traces.empty() && n == traces[0]) scene_trace("temp/trace.txt");
-        if (!traces.empty() && n == traces[0] + 4) scene_trace(nullptr);
+        if (!traces.empty() && n == traces[0] + (traces.size() > 1 ? traces[1] : 4)) scene_trace(nullptr);
         static u64 shown = 0;
         if (n % 300 == 0 && !shots.empty()) {
             static auto last = std::chrono::steady_clock::now();
@@ -320,9 +336,14 @@ int main(int argc, char** argv) {
             shown = scene_shown();
             last = now;
         }
-        for (auto& k : pokes) if (k.at == n) { wr<u32>(k.addr, k.value); printf("poke %x = %x at %llu\n", k.addr, k.value, (unsigned long long)n); }
+        for (auto& k : pokes) if (k.hold && n > k.at) wr<u32>(k.addr, k.value); else if (k.at == n) { wr<u32>(k.addr, k.value); printf("poke %x = %x at %llu\n", k.addr, k.value, (unsigned long long)n); }
         for (auto& g : goes) if (n >= g.at && !g.done) place_hero_step(g.x, g.y, g.z, g.done);
+        // PK_CAMERA="1500:60:2:0" turns the player's camera by so many degrees right and up in each of those pictures.
+        static struct { unsigned long long at, n; float x, y; } turn;
+        static const bool turning = getenv("PK_CAMERA") && sscanf(getenv("PK_CAMERA"), "%llu:%llu:%f:%f", &turn.at, &turn.n, &turn.x, &turn.y) == 4;
+        if (turning && n >= turn.at && n < turn.at + turn.n) camera_turn(turn.x / 57.29578f, turn.y / 57.29578f);
         tour_picture();
+        orbit_picture(n);
         if (stick.n && n >= stick.at && n <= stick.at + stick.n && (n - stick.at) % 15 == 0) {
             const u32 m = rd<u32>(rd<u32>(rd<u32>(0xB433C0u + 4) + 12) + 0x20) + 0x40;       // place of the camera, and of the hero
             const u32 h = rd<u32>(rd<u32>(rd<u32>(HERO + 4) + 12) + 0x20) + 0x40;

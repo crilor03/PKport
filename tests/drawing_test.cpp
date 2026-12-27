@@ -27,16 +27,57 @@ struct Packet {
     }
 };
 
+// A loading screen: the background is painted once on each of the two surfaces, then only a small piece changes.
+// The pictures come much faster than the screen shows them, and none may be lost on the way.
+static int burst(const std::string& folder) {
+    Packet p;
+    u32 surface = 0;
+    auto picture = [&](bool background, int step) {
+        surface ^= 0x8c;
+        p.set(0x4c, surface | 10ull << 16);
+        p.set(0x4e, 0x118 | 1ull << 32);
+        p.set(0x47, 1 << 16 | 1 << 17);
+        p.set(0x40, 639ull << 16 | 447ull << 48);
+        p.set(0x1a, 1);
+        if (background) { p.set(0, 6); p.place(0, 0, 0xc08040); p.place(640, 448, 0xc08040); }
+        p.set(0, 6); p.place(300, 200, 0x0000ff); p.place(310.0f + (float)step, 210, 0x0000ff);
+        p.send();
+        scene_display_write(0x12000070, surface | 10 << 9);
+        scene_vblank();
+    };
+    for (int i = 0; i < 6; i++) picture(false, 0);
+    for (int i = 0; i < 4; i++) picture(true, 0);
+    for (int i = 0; i < 90; i++) picture(false, i);
+    Sleep(400);
+    for (int i = 0; i < 2; i++) {
+        const std::string file = folder + "/burst" + std::to_string(i) + ".png";
+        render_photograph(file.c_str());
+        picture(false, 90);
+        Sleep(400);
+        u32 w = 0, h = 0;
+        std::vector<u32> px;
+        const bool there = pk::load_image(file, w, h, px) && w == 1280 && h == 960;
+        check("the picture arrived", there);
+        check("the background is there on this surface", there && (px[200 * 1280 + 200] & 0xffffff) == 0xc08040);
+    }
+    printf("%d checks, %d failures\n", g_run, g_fail);
+    fflush(stdout);
+    _Exit(g_fail != 0);
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return 1;
+    const bool bursting = argc > 2 && std::string(argv[2]) == "burst";
     WNDCLASSA c{};
     c.lpfnWndProc = DefWindowProcA; c.lpszClassName = "drawing_test";
     RegisterClassA(&c);
     HWND w = CreateWindowA("drawing_test", "", WS_POPUP, 0, 0, 1280, 960, nullptr, nullptr, nullptr, nullptr);
     PictureOptions o;
     o.vsync = false;
-    o.blend_lines = argc > 2;
+    o.blend_lines = argc > 2 && !bursting;
+    if (bursting) { o.rate = 120; o.vsync = true; }
     if (!w || !render_open(w, 1280, 960, o)) { puts("no renderer"); return 1; }
+    if (bursting) return burst(argv[1]);
     Packet p;
     p.set(0x4c, 10ull << 16);                               // picture 0, 640 wide
     p.set(0x4e, 0x118 | 1ull << 32);

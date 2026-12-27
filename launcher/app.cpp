@@ -139,6 +139,11 @@ void App::update() {
     synchronised();
     art_made();
     if (!game) return;
+    if (stopping > 0 && (stopping += ui.dt) > 8) {
+        stopping = 0;
+        ask({tr("The game does not answer", "Il gioco non risponde"), tr("It was asked to close and is still there. Closing it by force loses what has not been saved; the files on the memory card stay whole.", "Ha ricevuto la richiesta di chiudersi ma è ancora aperto. Chiuderlo con la forza fa perdere ciò che non è stato salvato; i file della memory card restano integri."),
+             {{tr("Close by force", "Chiudi con la forza"), [this] { if (game) { SDL_KillProcess(game, true); pk::write_status(root, {"closed", "", ""}); } }, look::red}, {tr("Wait", "Attendi"), [] {}, look::blue}}});
+    }
     if ((poll += ui.dt) < 0.25f) return;
     poll = 0;
     playing = pk::ra::read_state(root);
@@ -149,6 +154,7 @@ void App::update() {
     if (!SDL_WaitProcess(game, false, &code)) return;
     SDL_DestroyProcess(game);
     game = nullptr;
+    stopping = 0;
     status = pk::read_status(root);                 // what it wrote last
     read_saves();
     playing = {};
@@ -347,6 +353,27 @@ void App::play(bool mods_accepted) {
             else launch();
         };
     });
+}
+HWND App::game_window() const {
+    if (!game) return nullptr;
+    const DWORD id = (DWORD)SDL_GetNumberProperty(SDL_GetProcessProperties(game), SDL_PROP_PROCESS_PID_NUMBER, 0);
+    for (HWND w = nullptr; (w = FindWindowExW(nullptr, w, nullptr, L"PK: Out of the Shadows"));) {
+        DWORD owner = 0;
+        GetWindowThreadProcessId(w, &owner);
+        if (owner == id) return w;
+    }
+    return nullptr;
+}
+void App::ask_stop() {
+    if (!running() || stopping > 0) return;
+    ask({tr("Stop the game?", "Fermare il gioco?"), tr("It closes cleanly. What you did since the last save is lost: the game saves by itself at the end of each level.", "Si chiude in modo pulito. Ciò che hai fatto dopo l'ultimo salvataggio va perso: il gioco salva da solo alla fine di ogni livello."),
+         {{tr("Stop the game", "Ferma il gioco"), [this] { stop(); }, look::red}, {tr("Keep playing", "Continua a giocare"), [this] { if (HWND w = game_window(); w && window) SetForegroundWindow(w); }, look::blue}}});
+}
+void App::stop() {
+    const HWND w = game_window();
+    if (!game) return;
+    if (!w || !PostMessageW(w, WM_CLOSE, 0, 0)) { tell(tr("The game is still starting. Try again in a moment.", "Il gioco sta ancora partendo. Riprova tra un attimo."), true); return; }
+    stopping = 0.01f;
 }
 void App::launch() {
     const char* title = tr("The game cannot start", "Il gioco non può partire");

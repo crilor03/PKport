@@ -1,10 +1,12 @@
 // The game itself: window, keyboard, controllers and sound output (SDL3).
+#include "camera.h"
 #include "core.h"
 #include "frontend.h"
 #include "mod_layer.h"
 #include "mouse.h"
 #include "pictures.h"
 #include "popups.h"
+#include "prompts.h"
 #include "render.h"
 #include "runtime.h"
 #include "scene.h"
@@ -32,10 +34,12 @@ std::map<std::string, PadInput> g_pad_map;
 float g_dead_zone = 0.15f;
 bool g_rumble = true, g_fullscreen = false;
 MouseAim g_aim;
-bool g_mouse = true, g_captured = false;
+bool g_mouse = true, g_captured = false, g_aiming = false;
 float g_mouse_x = 0.08f, g_mouse_y = 0.08f;       // degrees for a dot
 u16 g_mouse_buttons[3];                         // left, middle, right
-const std::map<std::string, u16> kButtons = {
+std::string g_prompts = "auto";
+bool g_by_pad = false;                          // what the player used last
+bool g_quit = false;const std::map<std::string, u16> kButtons = {
     {"up", PadUp}, {"down", PadDown}, {"left", PadLeft}, {"right", PadRight}, {"cross", PadCross}, {"square", PadSquare}, {"circle", PadCircle},
     {"triangle", PadTriangle}, {"start", PadStart}, {"select", PadSelect}, {"l1", PadL1}, {"r1", PadR1}, {"l2", PadL2}, {"r2", PadR2}, {"l3", PadL3}, {"r3", PadR3}};
 
@@ -71,8 +75,39 @@ void read_settings() {
     int n = 0;
     for (const char* b : {"mouse_left", "mouse_middle", "mouse_right"}) { auto it = kButtons.find(g_set.get(b)); g_mouse_buttons[n++] = it == kButtons.end() ? 0 : it->second; }
     g_fullscreen = g_set.on("fullscreen");
+    camera_enable(g_set.get("camera") == "free");
+    camera_options(limited("camera_speed", 0.1f, 3), g_set.on("camera_invert"));
+    g_prompts = g_set.get("button_prompts");
 }
+// The buttons shown in the game are those of what the player is using, from the next picture on.
+void show_buttons() {
+    Prompts p = g_by_pad ? Prompts::Xbox : g_captured ? Prompts::Mouse : Prompts::Keyboard;
+    if (g_by_pad && g_pad) {
+        const SDL_GamepadType t = SDL_GetGamepadType(g_pad);
+        if (t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5) p = Prompts::Console;     // the original ones are right
+    }
+    if (g_prompts == "xbox") p = Prompts::Xbox;
+    else if (g_prompts == "keyboard") p = g_captured ? Prompts::Mouse : Prompts::Keyboard;
+    else if (g_prompts == "console") p = Prompts::Console;
+    static Prompts now = Prompts::Console;
+    if (p != now) { now = p; printf("buttons: %s\n", p == Prompts::Xbox ? "Xbox controller" : p == Prompts::Keyboard ? "keyboard" : p == Prompts::Mouse ? "keyboard and mouse" : "as on the console"); }
+    scene_prompt_set((u32)p);
+}
+void using_pad(bool pad) { if (pad != g_by_pad) { g_by_pad = pad; show_buttons(); } }
+void make_buttons() {
+    PromptNames n;
+    pk::Settings standard;
+    standard.reset();
+    for (auto& [k, code] : g_keys) n.keys[k] = SDL_GetScancodeName(code);
+    for (auto& [k, in] : g_pad_map) { const char* s = in.button != SDL_GAMEPAD_BUTTON_INVALID ? SDL_GetGamepadStringForButton(in.button) : SDL_GetGamepadStringForAxis(in.trigger); n.pad[k] = s ? s : standard.get("pad_" + k); }
+    for (auto& [k, bit] : kButtons) for (int i : {1, 2, 0}) if (g_mouse && g_mouse_buttons[i] == bit) n.mouse[k] = i;
+    const char* folder = getenv("PK_PROMPTS");      // tests: the pictures as files
+    prompts_make(g_root / "assets/processed/launcher", n, folder ? folder : "");
+    show_buttons();
+}
+u64 g_test_start = 0;
 void read_input(PadState& s) {
+    if (kernel_vblanks() < g_test_start) s.buttons |= PadStart;
     const bool* k = SDL_GetKeyboardState(nullptr);
     auto down = [&](const char* n) { return k[g_keys.at(n)]; };
     bool alt = SDL_GetModState() & SDL_KMOD_ALT;            // Alt+Enter changes the window, not the game
@@ -83,7 +118,8 @@ void read_input(PadState& s) {
     if (g_captured) {
         const SDL_MouseButtonFlags m = SDL_GetMouseState(nullptr, nullptr);
         for (int i = 0; i < 3; i++) if (m & SDL_BUTTON_MASK(i + 1)) s.buttons |= g_mouse_buttons[i];
-        if (s.buttons & PadR1) { u8 x, y; g_aim.pay(x, y); if (x != 128) s.rx = x; if (y != 128) s.ry = y; }
+        g_aiming = s.buttons & PadR1;
+        if (g_aiming) { u8 x, y; g_aim.pay(x, y); if (x != 128) s.rx = x; if (y != 128) s.ry = y; }
         else g_aim.forget();
     }
     if (!g_pad) return;
@@ -106,6 +142,7 @@ void rumble(u8 small_motor, u8 large_motor) {
 void capture(bool on) {
     if (on == g_captured) return;
     g_captured = on;
+    show_buttons();
     g_aim.forget();
     SDL_SetWindowRelativeMouseMode(g_window, on);
 }
@@ -114,7 +151,7 @@ bool wanted_pad(SDL_JoystickID id) {            // the chosen one, or any
     return g_set.get("controller") == "auto" || (n && g_set.get("controller") == n);
 }
 void open_pad(SDL_JoystickID id) {
-    if ((g_pad = SDL_OpenGamepad(id))) printf("controller: %s\n", SDL_GetGamepadName(g_pad));
+    if ((g_pad = SDL_OpenGamepad(id))) { printf("controller: %s\n", SDL_GetGamepadName(g_pad)); g_by_pad = true; show_buttons(); }
 }
 
 float screen_rate() {
@@ -123,6 +160,10 @@ float screen_rate() {
 }
 
 void quit() {
+    // A save on its way to the disk is finished first, for at most three seconds.
+    static u64 asked = SDL_GetTicks();
+    g_quit = true;
+    if (memcard_writing() && SDL_GetTicks() - asked < 3000) return;
     if (g_pad) SDL_RumbleGamepad(g_pad, 0, 0, 0);
     printf("closed by the player\n");
     SDL_HideWindow(g_window);
@@ -134,8 +175,25 @@ void quit() {
     fflush(stdout);
     _Exit(0);
 }
+// Tests: PK_TEST_USE="600:key,900:pad,950:start" acts as if that had just been used, or presses Start; PK_PHOTOS="620,920" saves the window (PK_PHOTO_DIR).
+void test_aids(u64 pictures) {
+    static const char *use = getenv("PK_TEST_USE"), *photos = getenv("PK_PHOTOS"), *folder = getenv("PK_PHOTO_DIR");
+    for (const char* p = use; p && *p;) {
+        char* e;
+        if (strtoull(p, &e, 10) == pictures && *e == ':') { if (e[1] == 's') g_test_start = pictures + 6; else using_pad(e[1] == 'p'); }
+        p = strchr(p, ',');
+        if (p) p++;
+    }
+    for (const char* p = folder ? photos : nullptr; p && *p;) {
+        char* e;
+        if (strtoull(p, &e, 10) == pictures) render_photograph((std::string(folder) + "/" + std::to_string(pictures) + ".png").c_str());
+        if (e == p) break;
+        p = *e ? e + 1 : e;
+    }
+}
 void events(u64 pictures) {
-    static bool told = false;                       // the launcher waits for the first picture
+    if (g_quit) quit();
+    test_aids(pictures);    static bool told = false;                       // the launcher waits for the first picture
     if (!told && render_shown() > 0) { told = true; pk::write_status(g_root, {"running", "", ""}); }
     if (g_achievements) g_achievements->frame();
     // One line every ten seconds: how many of the 599 possible pictures were really drawn.
@@ -157,10 +215,17 @@ void events(u64 pictures) {
             printf("window: now %dx%d\n", e.window.data1, e.window.data2);
             gfx_submit([w = (u32)e.window.data1, h = (u32)e.window.data2] { render_resize(w, h); }); break;
         case SDL_EVENT_WINDOW_FOCUS_LOST: capture(false); break;
-        case SDL_EVENT_MOUSE_BUTTON_DOWN: if (g_mouse && e.button.button == SDL_BUTTON_LEFT) capture(true); break;
-        case SDL_EVENT_MOUSE_MOTION: if (g_captured) g_aim.moved(e.motion.xrel * g_mouse_x, e.motion.yrel * g_mouse_y); break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: if (g_mouse && e.button.button == SDL_BUTTON_LEFT) capture(true); using_pad(false); break;
+        case SDL_EVENT_MOUSE_MOTION:
+            if (!g_captured) break;
+            if (std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) > 2) using_pad(false);
+            if (camera_enabled() && !g_aiming) camera_turn(e.motion.xrel * g_mouse_x * 0.0275f, -e.motion.yrel * g_mouse_y * 0.0275f);
+            else g_aim.moved(e.motion.xrel * g_mouse_x, e.motion.yrel * g_mouse_y);
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (g_pad && SDL_GetGamepadID(g_pad) == e.gbutton.which) using_pad(true); break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION: if (g_pad && SDL_GetGamepadID(g_pad) == e.gaxis.which && std::abs((int)e.gaxis.value) > 12000) using_pad(true); break;
         case SDL_EVENT_KEY_DOWN:
-            if (e.key.key == SDLK_ESCAPE) capture(false);
+            using_pad(false);            if (e.key.key == SDLK_ESCAPE) capture(false);
             if (!e.key.repeat && (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))) {
                 g_fullscreen = !g_fullscreen;
                 SDL_SetWindowFullscreen(g_window, g_fullscreen);
@@ -170,7 +235,7 @@ void events(u64 pictures) {
             if (!g_pad) { if (wanted_pad(e.gdevice.which)) open_pad(e.gdevice.which); else printf("controller: %s is not the chosen one\n", SDL_GetGamepadNameForID(e.gdevice.which)); }
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
-            if (g_pad && SDL_GetGamepadID(g_pad) == e.gdevice.which) { SDL_CloseGamepad(g_pad); g_pad = nullptr; printf("controller removed\n"); }
+            if (g_pad && SDL_GetGamepadID(g_pad) == e.gdevice.which) { SDL_CloseGamepad(g_pad); g_pad = nullptr; printf("controller removed\n"); using_pad(false); }
             break;
     }
 }
@@ -261,6 +326,8 @@ int main(int, char**) {
         failed((std::string("The game had to stop: ") + why + "\n\nDetails are in logs/game.log.").c_str());
     });
     mods_open(g_root, g_set.on("dump_assets"));
+    make_buttons();
+    if (camera_enabled()) printf("camera: free\n");
 
     if (g_set.on("achievements")) {
         popups_open(g_root, pk::italian(g_set.get("language")));

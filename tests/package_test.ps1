@@ -1,4 +1,4 @@
-﻿# The finished package, as someone else would meet it: unpacked in a new folder whose name has spaces and accents,
+# The finished package, as someone else would meet it: unpacked in a new folder whose name has spaces and accents,
 # started, the game installed from the disc image, played for a moment, closed. Then the programs in dist.
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 Set-Location $root
@@ -26,7 +26,7 @@ $before = $chd.LastWriteTimeUtc
 $open = [bool](Get-Process PKGame, pk_game_dev -ErrorAction SilentlyContinue)
 $lines = @('see INSTALL', 'blocked play', "disc $($chd.FullName)", 'wait The game is ready.', 'wait pictures made: 14', "shot $root\temp\report\release_home.png",
     'click nav:achievements', 'see LOG IN', 'click nav:mods', 'see NO MODS YET', 'click nav:saves', 'click nav:settings', 'click nav:home')
-if (-not $open) { $lines += 'click play', 'wait RUNNING', 'pause 7000', 'start', 'pause 3000', 'start', 'pause 4000', 'start', 'pause 4000', 'start', 'pause 12000', 'close', 'wait Welcome back.', 'click nav:saves', 'see PK' }
+if (-not $open) { $lines += 'click play', 'wait The game is running', 'pause 7000', 'start', 'pause 3000', 'start', 'pause 4000', 'start', 'pause 4000', 'start', 'pause 12000', 'close', 'wait Welcome back.', 'click nav:saves', 'see PK' }
 New-Item -ItemType Directory -Force temp\report | Out-Null
 $ini = "$p\config\game.ini"
 [IO.File]::WriteAllText($ini, ([IO.File]::ReadAllText($ini) -replace '(?m)^language = \w+', 'language = en' -replace '(?m)^volume_master = \S+', 'volume_master = 0'))

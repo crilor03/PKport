@@ -70,6 +70,7 @@ struct PictureOptions {
 bool render_open(void* window, u32 width, u32 height, const PictureOptions& options);
 void render_set_rate(float rate);           // the window moved to another screen
 bool render_ready();
+TextureFilter render_filter();
 void render_resize(u32 width, u32 height);
 float render_widening();                    // the wider view the window has room for, 1 to 1.6
 float render_margin();                      // extra view needed for pictures in between

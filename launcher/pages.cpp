@@ -95,17 +95,22 @@ void App::play_corner() {
     Canvas& c = ui.c;
     const float w = c.width(), h = c.height(), bw = 360, bh = 104;
     Rect r = {w - bw, h - bh, bw, bh};
-    const bool can = installed.ready && !running();
-    if (ui.active("play", r, can)) play();
-    const float k = ui.ease("play", ui.hovered("play") && can ? 1.0f : 0.0f), pulse = can ? 0.5f + 0.5f * std::sin(ui.time * 2.2f) : 0;
+    const bool can = installed.ready && !running(), halt = running() && !(stopping > 0);
+    if (running()) { if (ui.active("stop", r, halt)) ask_stop(); }
+    else if (ui.active("play", r, can)) play();
+    const bool over = running() ? halt && ui.hovered("stop") : can && ui.hovered("play");
+    const float k = ui.ease("play", over ? 1.0f : 0.0f), pulse = can ? 0.5f + 0.5f * std::sin(ui.time * 2.2f) : 0;
     r = {r.x - 8 * k, r.y - 6 * k, r.w + 8 * k + 4, r.h + 6 * k + 4};
-    for (int i = 3; i > 0; i--) c.corner({r.x - (float)i * 3, r.y - (float)i * 3, r.w + 20, r.h + 20}, Color{0, 0, 0, 0}, bright.fade((0.05f + 0.07f * pulse + 0.12f * k) * (can ? 1.0f : 0.3f)), 38, 5);
-    c.corner(r, mix(Color{0, 0.24f, 0.13f, 0.95f}, Color{0, 0.42f, 0.2f, 0.98f}, k), can ? bright : edge.fade(0.5f), 34, 4);
-    const Color ink = !can ? soft.fade(0.6f) : mix(white, yellow, std::max(k, 0.0f));
+    for (int i = 3; i > 0; i--) c.corner({r.x - (float)i * 3, r.y - (float)i * 3, r.w + 20, r.h + 20}, Color{0, 0, 0, 0}, (running() ? red : bright).fade((0.05f + 0.07f * pulse + 0.12f * k) * (can || halt ? 1.0f : 0.3f)), 38, 5);
+    if (running()) c.corner(r, mix(Color{0.26f, 0.03f, 0.07f, 0.95f}, Color{0.5f, 0.05f, 0.11f, 0.98f}, k), halt ? red : edge.fade(0.5f), 34, 4);
+    else c.corner(r, mix(Color{0, 0.24f, 0.13f, 0.95f}, Color{0, 0.42f, 0.2f, 0.98f}, k), can ? bright : edge.fade(0.5f), 34, 4);
+    const Color ink = !can && !halt ? soft.fade(0.6f) : mix(white, yellow, std::max(k, 0.0f));
     std::string word = tr("PLAY", "GIOCA");
-    if (running()) word = status.state == "running" ? tr("RUNNING", "IN CORSO") : tr("STARTING", "AVVIO");
-    const float tw = head(word, r.x + bw / 2 + 22, r.y + bh / 2 - 21, running() ? 27.0f : 42.0f, ink, Align::Center, 260);
+    if (running()) word = tr("STOP", "FERMA");
+    const float tw = head(word, r.x + bw / 2 + 22, r.y + bh / 2 - (running() ? 28.0f : 21.0f), running() ? 38.0f : 42.0f, ink, Align::Center, 260);
     if (running()) {                                // turning dots
+        const char* state = stopping > 0 ? tr("The game is closing", "Il gioco si sta chiudendo") : status.state == "running" ? tr("The game is running", "Il gioco è in corso") : tr("The game is starting", "Il gioco si sta avviando");
+        body(state, {r.x + 84, r.y + bh / 2 + 18, bw - 100, 22}, 15, soft, Align::Center, true, true);
         for (int i = 0; i < 8; i++) { const float a = 6.2832f * (float)i / 8, on = std::fmod((float)i / 8 + 1 - std::fmod(ui.time * 0.8f, 1.0f), 1.0f); c.box({r.x + 52 + std::cos(a) * 16 - 3, r.y + bh / 2 + std::sin(a) * 16 - 3, 6, 6}, bright.fade(0.2f + 0.8f * on), 3); }
     } else c.icon(Icon::Play, r.x + bw / 2 + 22 - tw / 2 - 34, r.y + bh / 2, 34 + 4 * k, ink);
 
@@ -423,9 +428,9 @@ void App::card_details(Rect r, const pk::Card& x) {
 void App::settings() {
     const Rect r = content();
     head(tr("SETTINGS", "IMPOSTAZIONI"), r.x, r.y + 6, 28, yellow);
-    const char* names[] = {tr("DISPLAY", "SCHERMO"), tr("GRAPHICS", "GRAFICA"), tr("SOUND", "AUDIO"), tr("KEYBOARD", "TASTIERA"), "MOUSE", "CONTROLLER", tr("GENERAL", "GENERALE")};
+    const char* names[] = {tr("DISPLAY", "SCHERMO"), tr("GRAPHICS", "GRAFICA"), tr("SOUND", "AUDIO"), tr("KEYBOARD", "TASTIERA"), "MOUSE", "CONTROLLER", tr("GENERAL", "GENERALE"), tr("CAMERA", "TELECAMERA")};
     float y = r.y + 58;
-    for (int i = 0; i < 7; i++) {
+    for (int i : {0, 1, 7, 2, 3, 4, 5, 6}) {
         const std::string id = "tab:" + std::to_string(i);
         const Rect q = {r.x, y, 200, 46};
         if (ui.active(id, q)) { tab = i; }
@@ -449,7 +454,7 @@ void App::settings() {
 void App::setting_rows(Rect r) {
     struct Choice { std::string value, name; };
     const Rect view = r.in(20);
-    static float tall[7] = {};
+    static float tall[8] = {};
     const Rect in = ui.scroll("set" + std::to_string(tab) + ":", view, tall[tab]);
     float y = in.y;
     const float x = in.x, w = in.w, cx = x + w * 0.5f, cw = w * 0.5f - 4;
@@ -507,7 +512,19 @@ void App::setting_rows(Rect r) {
         pick("render_scale", tr("Detail", "Dettaglio"), tr("Times the console's 640 × 448", "Volte la risoluzione della console, 640 × 448"), {{"auto", tr("As the window", "Come la finestra")}, {"1", tr("1× (as the console)", "1× (come la console)")}, {"2", "2×"}, {"3", "3×"}, {"4", "4×"}, {"6", "6×"}, {"8", "8×"}});
         pick("texture_filter", tr("Textures", "Texture"), tr("Clearer keeps distant surfaces sharp", "Più nitide anche in lontananza"), {{"original", tr("As the console", "Come la console")}, {"sharp", tr("Clearer", "Più nitide")}, {"pixel", tr("Visible pixels", "Pixel visibili")}});
         flag("tv_softness", tr("Television softness", "Morbidezza da televisore"), tr("The console mixes each line with the next", "La console mescola ogni riga con la successiva"));
+        pick("button_prompts", tr("Buttons shown in the game", "Pulsanti mostrati nel gioco"), tr("Automatic changes the moment you switch", "Automatici: cambiano appena cambi dispositivo"), {{"auto", tr("Automatic", "Automatici")}, {"xbox", tr("Xbox controller", "Controller Xbox")}, {"keyboard", tr("Keyboard and mouse", "Tastiera e mouse")}, {"console", tr("As on the console", "Come sulla console")}});
         flag("videos", tr("Films", "Filmati"), tr("Off skips the opening and closing films", "No salta i filmati iniziali e finali"));
+    } else if (tab == 7) {
+        const bool open = draft.get("camera") == "free";
+        label(tr("Free camera", "Telecamera libera"), tr("Turn it as you like, as in modern games", "Girala come vuoi, come nei giochi moderni"));
+        if (ui.toggle(pre + "camera", {cx, y + 3, 62, 32}, open)) draft.set("camera", open ? "original" : "free");
+        body(open ? tr("On", "Sì") : tr("Off", "No"), {cx + 76, y + 3, 60, 32}, 16, open ? yellow : soft, Align::Left, true, true);
+        y += 60;
+        slide("camera_speed", tr("Speed with the stick", "Velocità con la levetta"), nullptr, 3);
+        flag("camera_invert", tr("Stick up and down swapped", "Levetta: su e giù invertiti"), nullptr);
+        body(tr("Right stick, or the mouse after a click in the game's window. Forward is always away from the camera. It stays inside walls, turns behind you while you hold R2, and leaves scenes and first person (R1) to the game. Off, the camera follows the level as on the console. The speed of the mouse is in its own page.",
+                "Levetta destra, oppure mouse dopo un clic nella finestra del gioco. Avanti è sempre lontano dalla telecamera. Resta dentro i muri, si mette alle tue spalle mentre tieni R2 e lascia al gioco le scene e la prima persona (R1). Se è spenta, segue il livello come sulla console. La velocità del mouse è nella sua pagina."), {x, y, w, 0}, 14.5f, soft);
+        y += 90;
     } else if (tab == 2) {
         slide("volume_master", tr("Volume", "Volume"), nullptr, 1);
         slide("volume_music", tr("Music", "Musica"), nullptr, 1);
@@ -516,7 +533,7 @@ void App::setting_rows(Rect r) {
         for (auto& s : sounds) list.push_back({s, s});
         pick("audio_device", tr("Sound device", "Uscita audio"), nullptr, list);
     } else if (tab == 4) {
-        flag("mouse", tr("Aim with the mouse", "Mira con il mouse"), tr("While R1 is held: the game looks round only then", "Mentre tieni R1: il gioco si guarda intorno solo allora"));
+        flag("mouse", tr("Use the mouse", "Usa il mouse"), tr("Aims while R1 is held, and turns the free camera", "Mira mentre tieni R1 e gira la telecamera libera"));
         slide("mouse_speed", tr("Speed", "Velocità"), nullptr, 3);
         flag("mouse_invert", tr("Up and down swapped", "Su e giù invertiti"), nullptr);
         const std::vector<Choice> what = {{"none", tr("Nothing", "Niente")}, {"cross", tr("Cross", "Croce")}, {"square", tr("Square", "Quadrato")}, {"circle", tr("Circle", "Cerchio")}, {"triangle", tr("Triangle", "Triangolo")}, {"l1", "L1"}, {"r1", tr("R1 (aim)", "R1 (mira)")}, {"l2", "L2"}, {"r2", "R2"}};

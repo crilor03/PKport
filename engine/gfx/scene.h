@@ -1,6 +1,7 @@
 // Turns drawing packets into textures, state and triangles for the renderer.
 #pragma once
 #include "guest.h"
+#include <vector>
 
 void scene_packet(const u8* data, u32 bytes);
 struct Placement { float m[16]; u64 look; };                   // matrix of a vertex program's packet, four columns; its looks
@@ -13,3 +14,8 @@ bool scene_save(const char* png);
 void scene_trace(const char* path);                            // starts a draw list, or ends it with null
 u64 scene_shown();                                             // pictures presented so far
 void scene_report();
+bool scene_playing();                                                        // the panel with the hero's health was in the last picture
+// Other pictures for the buttons in the game's lettering: sets 1 to 3, four times as large as the original (set 0).
+struct PromptPlace { u32 x0, y0, x1, y1; };                    // of a button, in the original's 256 x 256
+void scene_prompts(u32 set, const std::vector<PromptPlace>& places, std::vector<u32>&& pictures);     // before the game starts
+void scene_prompt_set(u32 set);                                // from the next picture on; any thread

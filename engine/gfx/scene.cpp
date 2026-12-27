@@ -208,8 +208,16 @@ void load_clut(u64 tex0) {
         g_clut[((csa & 15) * 16 + i) & 511] = v;
     }
 }
+std::vector<u32> g_texels;
 struct Cached { u64 content = 0; u32 version = 0; };
 std::map<std::pair<u64, u64>, Cached> g_cache;
+
+// --- the buttons in the game's lettering -----------------------------------------
+constexpr u64 kLettering = 0x9a6087e3238549d2;              // all letters and buttons are in this one texture
+struct Buttons { std::vector<PromptPlace> places; std::vector<u32> pictures, whole; } g_buttons[4];
+std::atomic<u32> g_button_set{0};
+void make_lettering(u32 w, u32 h);
+u64 lettering_key(u32 set) { return kLettering ^ (u64)set << 56; }
 
 u64 mix(u64 h, u64 v) { h ^= v; h *= 0x9E3779B97F4A7C15ull; return h ^ h >> 29; }
 
@@ -238,7 +246,7 @@ u64 texture(u64 tex0) {
     }
     static std::unordered_map<u64, u64> known;
     if (auto it = known.find(raw); it != known.end() && render_has_image(it->second)) { c = {it->second, newest}; return it->second; }
-    static std::vector<u32> px;
+    std::vector<u32>& px = g_texels;
     px.resize(w * h);
     u64 hash = mix(w << 16 | h, f + 1);
     for (u32 y = 0; y < h; y++) for (u32 x = 0; x < w; x++) {
@@ -257,11 +265,48 @@ u64 texture(u64 tex0) {
         px[y * w + x] = v;
     }
     for (size_t i = 0; i + 1 < px.size(); i += 2) hash = mix(hash, (u64)px[i] << 32 | px[i + 1]);
-    if (!render_has_image(hash)) { mods_texture(hash, w, h, px); render_add_image(hash, w, h, px.data()); }
+    if (!render_has_image(hash)) {
+        mods_texture(hash, w, h, px);
+        render_add_image(hash, w, h, px.data());
+        if (hash == kLettering) make_lettering(w, h);
+    }
     c = {hash, newest};
     if (known.size() > 20000) known.clear();
     known[raw] = hash;
     return hash;
+}
+
+// The lettering four times as large, with other buttons. The letters come out as the screen would enlarge them.
+void make_lettering(u32 w, u32 h) {
+    for (u32 set = 1; set < 4; set++) {
+        Buttons& b = g_buttons[set];
+        if (b.pictures.empty() || w != 256 || h != 256) { b.whole.clear(); continue; }     // a mod has its own size: left alone
+        std::vector<u32> base = g_texels;
+        for (auto& p : b.places) for (u32 y = p.y0; y < p.y1; y++) for (u32 x = p.x0; x < p.x1; x++) base[y * 256 + x] = 0;
+        b.whole.resize(1024 * 1024);
+        const bool plain = render_filter() == TextureFilter::Pixel;
+        for (u32 y = 0; y < 1024; y++) for (u32 x = 0; x < 1024; x++) {
+            u32& out = b.whole[y * 1024 + x];
+            if (plain) { out = base[y / 4 * 256 + x / 4]; continue; }
+            const int fx = (int)x * 2 - 3, fy = (int)y * 2 - 3;                             // eighths of a small pixel
+            const int x0 = fx >> 3, y0 = fy >> 3, kx = fx & 7, ky = fy & 7;
+            const auto at = [&](int i, int j) { return base[(size_t)std::clamp(j, 0, 255) * 256 + (size_t)std::clamp(i, 0, 255)]; };
+            const u32 p[4] = {at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1)};
+            const int k[4] = {(8 - kx) * (8 - ky), kx * (8 - ky), (8 - kx) * ky, kx * ky};
+            out = 0;
+            for (int s = 0; s < 32; s += 8) { int v = 32; for (int i = 0; i < 4; i++) v += (int)(p[i] >> s & 255) * k[i]; out |= (u32)(v / 64) << s; }
+        }
+        for (auto& p : b.places) for (u32 y = p.y0 * 4; y < p.y1 * 4; y++) for (u32 x = p.x0 * 4; x < p.x1 * 4; x++) b.whole[y * 1024 + x] = b.pictures[y * 1024 + x];
+    }
+}
+void change_buttons(Frame& f) {
+    const u32 set = g_button_set;
+    if (!set || g_buttons[set].whole.empty()) return;
+    const u64 key = lettering_key(set);
+    for (auto& s : f.steps) if (s.state.texturing == Texturing::Image && s.state.texture == kLettering) {
+        if (!render_has_image(key)) render_add_image(key, 1024, 1024, g_buttons[set].whole.data());
+        s.state.texture = key;
+    }
 }
 
 // --- drawing -----------------------------------------------------------------
@@ -287,6 +332,7 @@ u32 g_trace_index;
 void trace() {
     float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
     u32 c[4]{};
+    if (getenv("PK_TRACE_ALL")) for (auto& v : g_batch) fprintf(g_trace, "      %.2f %.2f %.5f q %.5f m%u st %.3f %.3f\n", v.x, v.y, v.z, v.q, v.motion, v.s / v.q, v.t / v.q);
     for (auto& v : g_batch) {
         const float p[3] = {v.x, v.y, v.z};
         for (int i = 0; i < 3; i++) { lo[i] = std::min(lo[i], p[i]); hi[i] = std::max(hi[i], p[i]); }
@@ -610,10 +656,26 @@ double distance(const Matrix& d, const Placed& p, const Matrix* other = nullptr)
     return far;
 }
 u64 g_pictures_moved, g_pictures_still, g_matched, g_unmatched, g_no_inverse, g_no_look, g_far;
+// Sheets of fog hang right before the eye, and the game itself cuts them at the edge of its view, so there is
+// nothing beyond that edge to move in. They keep their place in pictures in between; so soft a thing hides it.
+void hold_sheets(Frame& f) {
+    const u32 still = (u32)f.motions.size() - 1;
+    for (auto& s : f.steps) {
+        if (s.effect || s.state.depth_write || s.state.dst == Factor::Zero) continue;
+        u32 edge = 0;
+        for (u32 i = s.first; i < s.first + s.count; i++) {
+            const Vertex& v = f.vertices[i];
+            const auto on = [](float at, float end) { return std::fabs(at) < 0.13f || std::fabs(at - end) < 0.13f; };
+            edge += v.motion && (on(v.x, 640) || on(v.y, 448));
+        }
+        if (edge * 2 > s.count) for (u32 i = s.first; i < s.first + s.count; i++) if (f.vertices[i].motion) f.vertices[i].motion = still;
+    }
+}
 void find_motions() {
     Frame& f = g_frame_now;
-    f.motions.assign(g_placed.size(), Motion{});
+    f.motions.assign(g_placed.size() + 1, Motion{});           // the last one stays still
     for (Motion& m : f.motions) { for (int i = 0; i < 4; i++) m.m[i * 5] = 1; m.cx = 320; m.cy = 224; }
+    hold_sheets(f);
     std::vector<Matrix> back(g_placed.size());              // takes this picture's places back to the previous ones
     std::vector<u32> found, lost;
     u64 all = 0, ok = 0;
@@ -655,17 +717,48 @@ void find_motions() {
     for (u32 i : lost) if (distance(back[camera], g_placed[i]) < kTooFar) { back[i] = back[camera]; found.push_back(i); }
     for (u32 i : found) for (int j = 0; j < 16; j++) f.motions[i].m[j] = (float)back[i][j];
 }
-// In a wider view, things drawn on the screen keep their shape: panels stay on their side, the rest in the
-// middle. Only what covers the whole width (fades, bars, backgrounds) is stretched.
+// Where a point of a 4:3 view is found in the wider one. The game works out for 4:3 where to put what it marks in
+// the world; seen from the middle of the picture, the wider view shows that place at the same distance.
+float widened(float x, float wide) { return 320 + (x - 320) / wide; }
+// Something the game marks (R2, or the first enemies) is tinted and outlined by copying a piece of the picture on
+// itself several times. Where it ends at the edge of 4:3, the thing may go on beyond.
+void arrange_copies(float wide) {
+    Frame& f = g_frame_now;
+    for (auto& s : f.steps) {
+        if (s.effect || s.state.texturing <= Texturing::Image || s.state.target_width < 640 || s.state.texture_width != 1024) continue;
+        for (u32 i = s.first; i + 5 < s.first + s.count; i += 6) {
+            Vertex* v = &f.vertices[i];
+            float x0 = 1e9f, x1 = -1e9f;
+            for (int k = 0; k < 6; k++) { x0 = std::min(x0, v[k].x); x1 = std::max(x1, v[k].x); }
+            if (x1 - x0 > 600 || v[0].motion) continue;     // the whole picture
+            for (int k = 0; k < 6; k++) {
+                if (v[k].x < 1 || v[k].x > 638) continue;
+                const float from = v[k].s / v[k].q * 1024 - v[k].x;
+                v[k].x = widened(v[k].x, wide);
+                v[k].s = (v[k].x + from) / 1024 * v[k].q;
+            }
+        }
+    }
+}
+// In a wider view, things drawn on the screen keep their shape: the panels in the corners stay there, marks stay
+// on what they mark. Only what covers the whole width (fades, bars, backgrounds) is stretched.
 void arrange_flat(float wide) {
     Frame& f = g_frame_now;
+    arrange_copies(wide);
+    // The four corners of the frame round an enemy: they may come close to the panels.
+    static const std::set<u64> marks = {0x1fb5ad96d606abfb, 0xb52c8291c2cf2ac4, 0xe1f6ace7002a8438, 0x3da70f31b90e0e14};
     struct Group { float x0, y0, x1, y1; };
     std::vector<Group> groups;
     std::vector<s32> of(f.vertices.size() / 3, -1);
     auto movable = [&](const DrawState& s) { return s.target_width >= 640 && s.texturing <= Texturing::Image && s.depth != ~0u; };
     constexpr float gap = 14;
+    bool talking = false;                                   // the bar for texts is there: no panels, all in the middle
     for (auto& s : f.steps) {
         if (s.effect || !movable(s.state)) continue;
+        if (s.state.texturing == Texturing::Image && marks.count(s.state.texture)) {
+            for (u32 i = s.first; i < s.first + s.count; i++) if (g_flat[i / 3]) f.vertices[i].x = widened(f.vertices[i].x, wide);
+            continue;
+        }
         // Pieces cut from one large shape: what shares an edge with a full-width piece is full width too.
         const u32 from = s.first / 3, to = (s.first + s.count) / 3;
         std::vector<u8> broad(to - from);
@@ -683,7 +776,7 @@ void arrange_flat(float wide) {
             if (!g_flat[t]) continue;
             const Vertex* v = &f.vertices[t * 3];
             Group g{std::min({v[0].x, v[1].x, v[2].x}), std::min({v[0].y, v[1].y, v[2].y}), std::max({v[0].x, v[1].x, v[2].x}), std::max({v[0].y, v[1].y, v[2].y})};
-            if (broad[t - from]) continue;
+            if (broad[t - from]) { talking |= g.y0 > 200 && g.y1 > 440 && s.state.texturing == Texturing::None; continue; }
             s32 home = -1;
             for (s32 i = 0; i < (s32)groups.size(); i++) {
                 Group& o = groups[i];
@@ -705,7 +798,8 @@ void arrange_flat(float wide) {
         const Group& g = groups[of[t]];
         if (g.x0 < 8 && g.x1 > 632) continue;               // tiles of a full-width picture
         // 0 keeps the distance from the left edge, 1 from the right; gradual, for panels that slide in.
-        const float side = std::clamp(((g.x0 + g.x1) / 2 - 200) / 240, 0.0f, 1.0f), shift = (640 - 640 / wide) * side;
+        const bool panel = !talking && (g.y0 > 270 || (g.y1 < 130 && (g.x1 < 200 || g.x0 > 440)));
+        const float side = panel ? std::clamp(((g.x0 + g.x1) / 2 - 200) / 240, 0.0f, 1.0f) : 0.5f, shift = (640 - 640 / wide) * side;
         Vertex* v = &f.vertices[t * 3];
         const bool tall = std::max({v[0].y, v[1].y, v[2].y}) - std::min({v[0].y, v[1].y, v[2].y}) > 200;   // backgrounds reach the edge
         for (int i = 0; i < 3; i++) v[i].x = tall && v[i].x > 636 ? 640 : tall && v[i].x < 4 ? 0 : v[i].x / wide + shift;
@@ -713,6 +807,7 @@ void arrange_flat(float wide) {
 }
 u32 g_saved;                                                // the surface of the picture given last
 std::atomic<float> g_view_wide{1}, g_view_margin{0};
+std::atomic<bool> g_playing{false};
 void finish_picture(u32 shown, float wide, float margin, double time) {
     flush();
     static float wide_before = 1, margin_before = 0;
@@ -728,17 +823,22 @@ void finish_picture(u32 shown, float wide, float margin, double time) {
     g_saved = shown;
     f.shown = shown; f.time = time; f.margin = margin;
     f.wide = world ? wide : 1;
+    bool panel = false;                                     // the base of the hero's panel, of the last level's too
+    for (auto& step : f.steps) panel |= step.state.texture == 0xb2cef96d70e83021;
+    g_playing = panel;
     if (margin > 0) find_motions();
     else f.motions.assign(1, Motion{});
     if (f.wide != wide_before || margin != margin_before) f.still = true;
     if (f.wide > 1.001f) arrange_flat(f.wide);
     wide_before = f.wide; margin_before = margin;
+    if (g_trace) fprintf(g_trace, "---- picture %llu ends, shown %x, %zu steps, wide %.2f%s\n", (unsigned long long)g_frames.load(), shown, f.steps.size(), f.wide, f.still ? ", still" : "");
     g_look_before.clear();
     for (u32 i = 1; i < g_placed.size(); i++) if (g_placed[i].vertices) for (u64 look : g_placed[i].looks) g_look_before[look].push_back(i);
     g_placed_before = std::move(g_placed);
     g_placed = {};
     g_placed.resize(1);
     g_place = 0;
+    change_buttons(f);
     const size_t room = f.vertices.size();
     render_submit(std::move(f));
     f = {};
@@ -802,6 +902,7 @@ void scene_trace(const char* path) {
 }
 bool scene_save(const char* png) { gfx_finish(); flush(); return render_save(g_saved, 448, png); }
 u64 scene_shown() { return g_frames; }
+bool scene_playing() { return g_playing; }
 void scene_report() {
     if (g_pictures_moved + g_pictures_still) printf("  in between: %llu pictures, %llu without; objects recognised %llu, not %llu (no inverse %llu, never seen %llu, too far %llu)\n", (unsigned long long)g_pictures_moved,
         (unsigned long long)g_pictures_still, (unsigned long long)g_matched, (unsigned long long)g_unmatched, (unsigned long long)g_no_inverse, (unsigned long long)g_no_look, (unsigned long long)g_far);
@@ -812,3 +913,5 @@ void scene_report() {
     g_fixed_notes.clear();
     for (auto& [k, n] : g_notes) printf("  note: %s x%llu\n", k.c_str(), (unsigned long long)n);
 }
+void scene_prompts(u32 set, const std::vector<PromptPlace>& places, std::vector<u32>&& pictures) { g_buttons[set & 3].places = places; g_buttons[set & 3].pictures = std::move(pictures); }
+void scene_prompt_set(u32 set) { g_button_set = set & 3; }

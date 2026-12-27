@@ -53,6 +53,7 @@ void sound_set_volume(float master, float music, float effects);
 void sound_video(const u8* adpcm, size_t bytes);  // stereo at 22050 Hz; null ends the video's sound
 void video_enable(bool on);
 
+bool memcard_writing();                         // a save is on its way to the disk
 bool memcard_open_folder(const std::filesystem::path& path);
 bool memcard_serve(u32 fno, u32 msg, u32 recv, u32 rsize);
 

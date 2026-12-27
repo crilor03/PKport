@@ -51,7 +51,7 @@ target_compile_options(core_test PRIVATE -O1 -Wall)
 target_link_options(core_test PRIVATE -static)
 
 add_library(pk_runtime OBJECT engine/guest/runtime.cpp engine/guest/kernel.cpp engine/guest/services.cpp
-  engine/guest/memcard.cpp engine/guest/mod_layer.cpp engine/guest/pad.cpp engine/guest/sound.cpp
+  engine/guest/memcard.cpp engine/guest/mod_layer.cpp engine/guest/pad.cpp engine/guest/camera.cpp engine/guest/sound.cpp
   engine/gfx/frontend.cpp engine/gfx/scene.cpp engine/gfx/render_d3d11.cpp engine/media/mpeg2.cpp engine/media/player.cpp "${PK_GENERATED}/vu_programs.cpp")
 target_include_directories(pk_runtime PUBLIC engine/gfx engine/media)
 target_link_libraries(pk_runtime PUBLIC pk_game pk_core d3d11 dxgi d3dcompiler dxguid winmm)
@@ -75,7 +75,7 @@ target_link_options(guest_math_test PRIVATE -static)
 
 # The game with window, input and sound.
 set(PK_SDL "${CMAKE_SOURCE_DIR}/third_party/sdl3/SDL3-3.4.22/x86_64-w64-mingw32")
-add_executable(pk_game_dev WIN32 engine/app/main.cpp engine/app/popups.cpp engine/app/pictures.cpp engine/ui/canvas.cpp)
+add_executable(pk_game_dev WIN32 engine/app/main.cpp engine/app/popups.cpp engine/app/prompts.cpp engine/app/pictures.cpp engine/ui/canvas.cpp)
 target_include_directories(pk_game_dev PRIVATE engine/ui "${PK_SDL}/include")
 target_link_libraries(pk_game_dev PRIVATE pk_runtime pk_ra d2d1 dwrite "${PK_SDL}/lib/libSDL3.dll.a")
 target_compile_options(pk_game_dev PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)

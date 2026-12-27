@@ -1,5 +1,6 @@
 #include "frontend.h"
 
+#include "render.h"
 #include "runtime.h"
 #include "scene.h"
 
@@ -164,6 +165,28 @@ const VuEntry* find(Unit& u, u32 entry) {
     return u.cached;
 }
 
+// The vertex programs cut polygons exactly at the edge of the picture. In a picture between two others everything
+// is moved a little, and those cut edges would come into view, most of all on fog right before the eye. So the cut
+// is made further outside: the space it happens in (words 0-3 lead there) is shrunk and the step from there to the
+// picture (words 8-11) enlarged as much. No point lands anywhere else.
+constexpr float kCutOutside = 2;
+constexpr u32 kMatrixProgram = 0x79e;                       // multiplies the matrices of an object, from words 0-3 and 8-11
+struct { float plain[8], wide[8], object[16]; bool on = false; } g_cut;
+void cut_restore(Unit& u) {
+    float* w = (float*)u.mem.data();
+    if (g_cut.on && !memcmp(w + 32, g_cut.wide, sizeof g_cut.wide)) memcpy(w + 32, g_cut.plain, sizeof g_cut.plain);
+    g_cut.on = false;
+}
+void cut_outside(Unit& u) {
+    float* w = (float*)u.mem.data();
+    if (w[36 * 4 + 3] == 0 && w[37 * 4 + 3] == 0 && w[38 * 4 + 3] == 0) return;     // drawn on the screen, not in the world
+    memcpy(g_cut.plain, w + 32, sizeof g_cut.plain);
+    for (u32 i = 0; i < 8; i++) w[32 + i] *= kCutOutside;
+    for (u32 i = 0; i < 4; i++) { w[i * 4] /= kCutOutside; w[i * 4 + 1] /= kCutOutside; }
+    memcpy(g_cut.wide, w + 32, sizeof g_cut.wide);
+    g_cut.on = true;
+}
+
 void run(Unit& u, int unit, u32 entry, bool resume) {
     if (unit == 1) {
         u.vu.top = u.tops; u.vu.itop = u.itops;
@@ -181,7 +204,10 @@ void run(Unit& u, int unit, u32 entry, bool resume) {
         m.entries.insert(entry);
         return;
     }
+    const bool matrices = unit == 1 && !resume && entry == kMatrixProgram;
+    if (matrices) cut_restore(u);
     e->run(u.vu, entry);
+    if (matrices && render_margin() > 0) cut_outside(u);
 }
 
 void unpack(Unit& u, u32 code, const u8* d) {

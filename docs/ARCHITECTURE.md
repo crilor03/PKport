@@ -15,6 +15,7 @@ user's CHD -> extract_disc.py -> code_survey.py -> recompile.py     -> C++ -> cl
 | `engine/guest/memcard.cpp` | Memory card service backed by a Windows folder |
 | `engine/guest/pad.cpp` | Controller service with a replaceable input source |
 | `engine/guest/sound.cpp` | Replaces the Ubisoft sound modules: files, samples, voices, streams, mixing to 48 kHz |
+| `engine/guest/camera.cpp` | The free camera |
 | `engine/guest/voice.h` | The sound chip's decoding and its curve between samples |
 | `engine/guest/overrides.txt` | Original library functions replaced by native ones |
 | `engine/gfx/frontend.cpp` | Reads the game's vertex and drawing lists, runs the translated vertex programs |
@@ -22,6 +23,7 @@ user's CHD -> extract_disc.py -> code_survey.py -> recompile.py     -> C++ -> cl
 | `engine/gfx/render_d3d11.cpp` | Direct3D 11 renderer. Knows nothing about the console |
 | `engine/media/` | MPEG-2 decoder and video player, written for this project |
 | `engine/app/main.cpp` | The game window: SDL3 for window, input and sound output |
+| `engine/app/prompts.cpp` | Pictures of the player's own buttons |
 | `engine/app/mouse.h` | Aiming with the mouse |
 | `engine/guest/boot_probe.cpp` | Development tool without a window: tests, pictures, sound recording |
 
@@ -50,7 +52,9 @@ interpreted and no emulator code is used. Drawing happens at any resolution (`re
   vertex program comes with its object's matrix. Objects are recognised in the next picture by their texture
   coordinates, and the matrix that takes one picture back to the other is applied by degrees. Things that cannot be
   recognised follow the camera; cuts are not blended. The view is drawn 6% larger and cropped, so that turning the
-  camera uncovers no empty edges. Poses, particles and the HUD still change 60 times per second.
+  camera uncovers no empty edges. Polygons are cut far outside the picture for the same reason, and sheets of fog, which the game cuts
+  itself, keep still between two pictures. A picture there is no time to show is still drawn when it is small: the game may count on it
+  later, as on the background of the loading screen. Poses, particles and the HUD still change 60 times per second.
 - **Delay.** When the console puts a picture on screen the game has already finished the next one. The port shows that
   one, a picture earlier than the console. Pictures in between need to wait for the following one, which gives this back.
 

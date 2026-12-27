@@ -1,6 +1,7 @@
 // Native controller service (RPC 0x80000100). Port 1 always behaves as a
 // connected DualShock 2, because a PC player may use a keyboard. Its state comes
 // from an input source: XInput by default, replaceable by the game window.
+#include "camera.h"
 #include "runtime.h"
 
 #include <cstdio>
@@ -63,6 +64,7 @@ void publish() {
     if (!g_port.open) return;
     PadState s;
     g_source(s);
+    camera_sticks(s);
     u32 a = g_port.buffer + (++g_port.frame & 1) * 128;
     u8 b[128] = {};
     u16 released = (u16)~s.buttons;

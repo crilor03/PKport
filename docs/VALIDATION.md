@@ -1,4 +1,4 @@
-# Final validation, 2026-12-27, version 0.15
+# Final validation, 2026-12-27, version 0.16
 
 "Automatic" means a test in `tests` that can be repeated. "By hand" means that only a person can settle it.
 
@@ -15,10 +15,14 @@
 | Mouse | Arithmetic and speeds only | `mouse_test`; turning speeds measured in the game. **Open, by hand**: the feel in the window |
 | Controller | Layout and service only | **Open, by hand**: a physical controller |
 | Sound | Measured, not listened to | Decoding and interpolation checked by numbers (`guest_math_test`); level compared with 0.14. **Open, by hand** |
+| Free camera | Automatic only | Turning, forward at six angles, walls, a random player in all 13 levels (`camera_test.ps1`). **Open, by hand**: the feel, and a level played through with it |
+| Buttons shown in the game | Yes | In the real window: they change within five pictures (`window_test.ps1`). **Open, by hand**: with a physical controller |
+| Loading screen, edges, marks round enemies | Yes | `drawing_fast`, `window_test.ps1`, `camera_test.ps1`; each fault was reproduced first |
 | Points, lines, the console's mixing of lines | Yes | Pixels of a test picture (`drawing_test`) |
 | Speed | Yes | 1920x1080: 59.9 steps per second always; 60, 90, 142 and 144 pictures per second as set (`speed_test.ps1`). With another game running beside it, 144 dropped at times to about 70 to 120; the game's own speed did not change |
 | **Launcher** | | |
 | Navigation, layout of the sketch, all pages | Yes | About 230 scripted steps, pictures looked at (`launcher_test.ps1`) |
+| STOP closes the game cleanly | Yes | `launcher_test.ps1`. The way out for a game that does not answer was not provoked |
 | PLAY checks and starts the game | Yes | Also with a missing program, a program that ends at once, a missing installation |
 | Settings reach the game | Yes | Window, sound device, card, mod, limit of pictures, texture filter |
 | Mods | Yes | Textures, sounds, music, a level file, in the running game (`mods_test.ps1`) |
@@ -36,5 +40,5 @@
 ## Why this is a release candidate
 
 The brief asks for a final program only when the game is finished and checked. Nothing known is broken or missing, but the open lines
-above cannot be settled by a machine. So the program is called 0.15, not 1.0. It becomes 1.0 when the story has been played through and a
+above cannot be settled by a machine. So the program is called 0.16, not 1.0. It becomes 1.0 when the story has been played through and a
 real achievement has been unlocked.

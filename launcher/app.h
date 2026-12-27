@@ -78,8 +78,11 @@ private:
     float poll = 0;
     fs::path game_program() const;
     bool running() const { return game != nullptr; }
+    HWND game_window() const;                       // of the game this launcher started
     void play(bool mods_accepted = false);
     void launch();
+    void ask_stop(), stop();                        // closes the game as its own window would
+    float stopping = 0;                             // seconds since it was asked to close; 0: not asked
     void install(const fs::path& chd);
     std::vector<fs::path> discs;
     // settings

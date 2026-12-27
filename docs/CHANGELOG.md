@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.16 - 2026-12-27
+
+Faults reported while playing:
+
+- Edges round the picture above 60 pictures per second. Fog and walls were cut exactly at the edge of the view, and the cut came into
+  sight in the pictures in between. It is now made further outside, and sheets of fog keep still between two pictures.
+- Flicker of the loading screen above 60 pictures per second. Pictures that came too fast were thrown away, and with them a background
+  that the game paints only once. They are drawn now even when there is no time to show them.
+- In views wider than 4:3, the green rectangle that presents an enemy, the frame and outline round a target, and other marks lay beside
+  what they mark. They are where they belong; only the panels in the corners move to the sides. Texts and the pause menu stay together.
+
+New:
+
+- Free camera (SETTINGS, CAMERA; off by default): right stick or mouse. Forward is away from the camera; walls are respected.
+- The buttons shown in the game are those of an Xbox controller, or the player's own keys and mouse buttons, and change at once with what
+  is being used. PlayStation controllers keep the original ones.
+- The launcher has a STOP button while the game runs. The game finishes a save on its way to the disk before it closes.
 ## 0.15 - 2026-12-27
 
 Closer to the console:

@@ -121,7 +121,16 @@ In memory: a level file offset `x` is at `level base + x - 4` (`0xDEE5F0` in eve
 - Vertex unit memory: `0`-`3` picture to clip space, `36`-`39` object to picture, `40`-`43` object to view, `44`-`51`
   planes and bounding sphere, `35.w` clipping class. Input: count, positions from `+1`, texture coordinates from `+121`.
 
-- There is no free camera. R1 goes to first person; only then the sticks turn the view, right and left stick alike, at four
+- The camera record is at `[0xB433C0 + 0x10]` (hero as target at `+0x2c0`). `0x201e70` works out a place each picture; the scripts of the
+  levels force one of their own (flag `0x2000`). `0x209c50` hands it to the movement code `0x158500`: current place `+0x20`, wanted move
+  `+0xac`, point looked at `+0xa0`; bits 1, 2, 4, 8 of `record + 0x70` switch limits and inertia off.
+- Ray test: `0x2140e0(object)` with start at `0x6093f0`, way at `0x6093e0`; hit at `0x6093d0`, zero for none.
+- Stick to world direction: `PAD2_ReadAnalogJoystickMarioMode`, before `0x23dee0`. At `0x23d7d4` the direction is at `sp + 0x150`; the result is
+  kept at `0x36bfa0`.
+- Script function tables: `0x3354e0` (functions and procedures, pairs), `0x334e40` (conditions).
+- All letters and buttons are one 256x256 texture, upside down (content key `9a6087e3238549d2`).
+- Vertex unit words `0`-`3` lead to the space polygons are cut in, `8`-`11` from there to the picture.
+- The game has no free camera. R1 goes to first person; only then the sticks turn the view, right and left stick alike, at four
   fixed speeds (degrees per picture at 59.94 Hz): 0.1 from 64 steps off the middle, 0.5 from 84, 1.5 from 108, 2.6 from 125.
   R2 moves the camera a little closer. Measured with `PK_STICK`.
 

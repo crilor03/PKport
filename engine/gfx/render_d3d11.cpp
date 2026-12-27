@@ -540,17 +540,17 @@ void effect(u32 id, Effect e) {
     ctx->Draw(4, 0);
     ctx->PSSetShaderResources(0, 1, none);
 }
-void play(const Loaded& l, float t, bool wait) {
+void play(const Loaded& l, float t, bool wait, bool shown = true) {
     std::lock_guard lock(g_gpu);
     const Frame& f = l.f;
-    if (l.image) return show(l.image.p, 1, 1, 1.0f / 448, 1, wait);
+    if (l.image) { if (shown) show(l.image.p, 1, 1, 1.0f / 448, 1, wait); return; }
     choose_size(f.wide);
     if (f.still) t = 1;
     const bool moving = t < 1 || f.margin > 0;
     if (moving) set_motions(f, t);
     for (auto& s : f.steps) if (s.effect) effect(s.state.target, s.which); else if (l.vertices) draw(l, s, moving);
     auto it = g_targets.find(f.shown);
-    if (it != g_targets.end()) show(it->second.srv.p, 639.0f / it->second.width, (f.height - 1.0f) / kTargetHeight, 1.0f / kTargetHeight, f.wide, wait);
+    if (shown && it != g_targets.end()) show(it->second.srv.p, 639.0f / it->second.width, (f.height - 1.0f) / kTargetHeight, 1.0f / kTargetHeight, f.wide, wait);
 }
 
 // --- pictures in between -----------------------------------------------------
@@ -567,18 +567,29 @@ void presenter() {
     std::shared_ptr<Loaded> now;
     double next = 0;
     bool finished = false;                      // the current picture has been shown complete
+    bool drawn = true;
+    // The game may paint something once and count on it later, as the background of its loading screen. So a picture
+    // there is no time to show is still drawn, unless it is a whole scene, which the next one paints again.
+    std::vector<std::shared_ptr<Loaded>> late;
+    constexpr size_t kScene = 100, kWaiting = 8;
     for (;;) {
         const double delay = 1 / 59.94 + 0.004;
         {
             std::unique_lock l(g_queue_lock);
             if (finished || !now) g_queue_signal.wait(l, [] { return !g_queue.empty(); });
             const double at = seconds() - delay;
-            while (!g_queue.empty() && (!now || now->f.time < at)) { now = g_queue.front(); g_queue.pop_front(); finished = false; }
+            while (!g_queue.empty() && (!now || now->f.time < at || g_queue.size() > kWaiting)) {
+                if (now && !drawn && now->f.steps.size() < kScene) late.push_back(now);
+                now = g_queue.front(); g_queue.pop_front(); finished = drawn = false;
+            }
         }
+        for (auto& l : late) play(*l, 1, false, false);
+        late.clear();
         const double span = now->f.time - now->before, at = seconds() - delay;
         float t = span > 0 && span < 0.1 ? (float)std::clamp((at - now->before) / span, 0.0, 1.0) : 1;
         const bool paced = g_options.rate < g_screen_rate - 1 || !g_options.vsync;
         play(*now, t, !paced);
+        drawn = true;
         finished = t >= 1 || now->f.still;
         if (!paced) continue;
         next = std::max(next + 1 / (double)g_options.rate, seconds() - 0.05);
@@ -640,6 +651,7 @@ bool render_overlay_busy() { std::lock_guard lock(g_gpu); return (bool)g_card.vi
 void render_photograph(const char* png) { std::lock_guard lock(g_gpu); g_photograph = png; }
 void render_set_rate(float rate) { g_screen_rate = rate; }
 bool render_ready() { return (bool)dev; }
+TextureFilter render_filter() { return g_options.filter; }
 void render_resize(u32 w, u32 h) {
     std::lock_guard lock(g_gpu);
     if (!swap || !w || !h || (w == g_win_w && h == g_win_h)) return;
@@ -683,7 +695,7 @@ void render_submit(Frame&& f) {
     if (!g_between) return play(*l, 1, false);
     std::lock_guard lock(g_queue_lock);
     g_queue.push_back(l);
-    while (g_queue.size() > 8) g_queue.pop_front();         // the screen cannot keep up
+    if (g_queue.size() > 1000) g_queue.pop_front();         // the screen takes nothing any more
     g_queue_signal.notify_one();
 }
 void render_replay(float t) { if (g_last) play(*g_last, t, false); }

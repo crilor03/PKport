@@ -39,7 +39,7 @@ try {
             'click ra:user', 'type tester', 'click ra:password', 'type wrong', 'hide wrong', 'click ra:login', 'wait Invalid user/password', "shot $dir/login_wrong.png",
             'click ra:password', 'type test-pass', 'key Return', 'wait Tester', 'wait First steps', 'see 1 of 5', 'pause 1500', "shot $dir/list.png")
         if (-not $NoGame -and -not $other) {
-            $lines += @('click play', 'wait RUNNING', 'wait Connected', 'pause 4000', 'start', 'pause 2000', 'start', 'pause 6000', 'start', 'pause 24000', "shot $dir/while_playing.png", 'close', 'wait Welcome back.', 'wait 4 of 5', "shot $dir/list_after.png")
+            $lines += @('click play', 'wait The game is running', 'wait Connected', 'pause 4000', 'start', 'pause 2000', 'start', 'pause 6000', 'start', 'pause 24000', "shot $dir/while_playing.png", 'close', 'wait Welcome back.', 'wait 4 of 5', "shot $dir/list_after.png")
         }
         $lines += @('click ra:filter>', 'see Locked', "shot $dir/locked.png", 'click ra:refresh', 'pause 800', 'click ra:logout', 'see Log out?', 'click dialog1', 'click ra:logout', 'click dialog0', 'see LOG IN', "shot $dir/logged_out.png")
         [IO.File]::WriteAllText("$root\$dir\launcher.txt", ($lines -join "`n"), $u)

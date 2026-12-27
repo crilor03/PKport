@@ -18,4 +18,6 @@
 111610     hle_file_write      # sceWrite
 175dd0     +hle_frustum       # engine: remembers the perspective (left, right, bottom, top, near, far)
 2d2d70     +hle_frustum       # glFrustum, always called with the same values right after
+15a4f0     +hle_camera_steer    # engine: front axis of a matrix; one caller is about to compare it with where the stick points
+209c50     +hle_camera_move    # engine camera: hands the wanted place and the speeds to the movement code
 281e90     hle_play_video      # plays a .PSS video

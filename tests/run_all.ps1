@@ -1,4 +1,4 @@
-# Every test, about two minutes. Independent parts run at the same time.
+# Every test, about six minutes. Independent parts run at the same time.
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 Set-Location $root
 New-Item -ItemType Directory -Force "$root\temp" | Out-Null
@@ -14,6 +14,7 @@ Add-Job1 'arithmetic' 'build\dev\guest_math_test.exe' @('-')
 New-Item -ItemType Directory -Force "$root\temp\drawing_$stamp" | Out-Null
 Add-Job1 'drawing' 'build\dev\drawing_test.exe' @("temp\drawing_$stamp")
 Add-Job1 'drawing_tv' 'build\dev\drawing_test.exe' @("temp\drawing_$stamp", 'mixed')
+Add-Job1 'drawing_fast' 'build\dev\drawing_test.exe' @("temp\drawing_$stamp", 'burst')
 Add-Job1 'card_and_pad' 'build\dev\service_test.exe' @('assets\extracted\files\SLUS_204.78', "temp\card_$stamp")
 foreach ($v in @(@('LOGOS', 685), @('PKLOGO', 271), @('DEMO', 901), @('INTRO', 7969), @('OUTRO', 1204))) { Add-Job1 "video_$($v[0])" 'build\dev\video_test.exe' @($disc, "\VIDEOS\$($v[0]).PSS", $v[1]) }
 Add-Job1 'playthrough' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\playthrough_test.ps1')
@@ -32,6 +33,10 @@ $jobs['mods'] | Wait-Process -Timeout 120
 Add-Job1 'repeat' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\repeat_test.ps1')
 $jobs['repeat'] | Wait-Process -Timeout 90
 $jobs['achievements'] | Wait-Process -Timeout 150
+Add-Job1 'window' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\window_test.ps1')
+$jobs['window'] | Wait-Process -Timeout 90
+Add-Job1 'camera' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\camera_test.ps1')
+$jobs['camera'] | Wait-Process -Timeout 120
 $jobs['playthrough'] | Wait-Process -Timeout 600
 $failed = 0
 foreach ($n in $jobs.Keys) {
