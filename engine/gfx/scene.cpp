@@ -1,6 +1,7 @@
 #include "scene.h"
 
 #include "frontend.h"
+#include "mod_layer.h"
 #include "render.h"
 
 #include <algorithm>
@@ -256,7 +257,7 @@ u64 texture(u64 tex0) {
         px[y * w + x] = v;
     }
     for (size_t i = 0; i + 1 < px.size(); i += 2) hash = mix(hash, (u64)px[i] << 32 | px[i + 1]);
-    if (!render_has_image(hash)) render_add_image(hash, w, h, px.data());
+    if (!render_has_image(hash)) { mods_texture(hash, w, h, px); render_add_image(hash, w, h, px.data()); }
     c = {hash, newest};
     if (known.size() > 20000) known.clear();
     known[raw] = hash;

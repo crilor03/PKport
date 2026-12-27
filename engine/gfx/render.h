@@ -58,7 +58,9 @@ struct Frame {
     double time = 0;                        // seconds; when the console would have shown it
 };
 
+enum class TextureFilter { Original, Sharp, Pixel };
 struct PictureOptions {
+    TextureFilter filter = TextureFilter::Original;
     float scale = 0;                        // internal resolution: 0 matches the window, N is N times 640x448
     float aspect = 0;                       // 0 follows the window, otherwise width / height
     float rate = 60;                        // pictures per second; above 60 enables the pictures in between

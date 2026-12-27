@@ -76,7 +76,38 @@ anywhere. The fast one hands over to the complete one when needed, so a missing 
 - Game data keeps its original addresses, so achievement conditions can later read them directly.
 - While the game waits for the disc and nothing is audible, the clock jumps ahead. This shortens loading.
 
-## Planned, not implemented
+## Launcher and game
 
-- `PKGame.exe` and a separate launcher exchanging settings through `config/` and process exit codes.
-- Mod loading at the disc service: a file request is first resolved against enabled mods.
+Two programs. The launcher knows nothing about the console or the rules of the game; the game knows nothing about the
+launcher. They share `engine/core` (settings, mods, saves, installation) and meet only in these files, all inside the
+project folder:
+
+| File | Written by | Read by |
+|---|---|---|
+| `config/game.ini` | both | both. The game reads it when it starts |
+| `config/mods.json` | launcher | game, when it starts |
+| `mods/`, `saves/` | launcher; the game writes its own card | both |
+| `logs/status.json` | game | launcher: `state` is `starting`, `running`, `closed` or `error`, with a `message` |
+| `logs/game.log` | game | people |
+
+The launcher starts the game's program from its own folder (`PKGame.exe`, or `pk_game_dev.exe` in development) with the project folder as
+its argument, and waits for its end. A last state other than `closed` is reported as an error with the message.
+
+Before that PLAY checks: settings applied, mods without problems, disc data complete and of the right version (SHA-256 of
+the program), game program present, save card present, folders writable.
+
+| Part | Role |
+|---|---|
+| `engine/core/` | Shared library, tested by `core_test` |
+| `engine/guest/mod_layer.cpp` | Answers "is this file, texture or sound replaced?" for the disc, picture and sound services |
+| `launcher/canvas.cpp` | Drawing with Direct2D and DirectWrite, including the game's own lettering |
+| `launcher/ui.cpp` | Buttons, lists, sliders; mouse, keyboard and controller |
+| `launcher/pages.cpp`, `app.cpp` | The pages, and what they do |
+| `launcher/facts.h` | Texts of the first page, each checked in the disc, the program or a run |
+| `launcher/main.cpp` | Window (SDL3), and `--test <script>`, which drives the same pages without a window |
+
+The launcher's pictures are made from the player's own disc by `tools/scripts/launcher_art.ps1` and stay on that
+computer. Without them it draws simple shapes and ordinary letters.
+
+**Mods and the disc.** The game walks the disc's index by itself for level files. For a replaced file the entry of the index is
+changed as it is read, and points to sectors beyond the end of the disc that are served from the mod.

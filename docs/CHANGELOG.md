@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-27
+
+- Added the launcher: first page with facts about the game, mods, saves, settings, installation from the disc image, and PLAY
+  with its checks. English and Italian; mouse, keyboard and controller.
+- Mods replace textures, sounds, music and disc files in the running game, with order, dependencies, conflicts and options.
+- Several memory cards with names, progress, backups, restore, import and export. A save is never left half written.
+- New settings: texture filter, screen, sound device, controller buttons, vibration.
+
 ## 2026-12-26
 
 - Verified and extracted the disc; identified SLUS-20478 v1.00 and the CPA engine.

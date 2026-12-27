@@ -1,4 +1,5 @@
 // Native replacements for the device services the game reaches through RPC.
+#include "mod_layer.h"
 #include "render.h"
 #include "runtime.h"
 #include "scene.h"
@@ -6,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <deque>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
@@ -18,17 +20,53 @@ FILE* g_disc;
 u64 g_last_read;
 constexpr u32 kRaw = 2352, kHeader = 24, kUser = 2048;
 
+// Files supplied by mods get sector numbers no disc has, so the game reads them like any other.
+constexpr u32 kModSectors = 0x01000000;
+struct ModDisc { u32 lba, size; std::filesystem::path path; };
+std::vector<ModDisc> g_mod_disc;
+// The game walks the disc's index by itself, so entries of replaced files are changed as they are read.
+struct IndexChange { u32 sector, offset, lba, size; };
+std::vector<IndexChange> g_index_changes;
+bool mod_entry(const std::string& name, u32& lba, u32& size) {
+    const std::filesystem::path* p = mods_file(name);
+    if (!p) return false;
+    for (auto& m : g_mod_disc) if (m.path == *p) { lba = m.lba; size = m.size; return true; }
+    std::error_code e;
+    const auto n = std::filesystem::file_size(*p, e);
+    if (e || n > 512u << 20) { printf("mod: %s cannot be used\n", name.c_str()); return false; }
+    lba = g_mod_disc.empty() ? kModSectors : g_mod_disc.back().lba + g_mod_disc.back().size / kUser + 2;
+    size = (u32)n;
+    g_mod_disc.push_back({lba, size, *p});
+    return true;
+}
 bool read_sectors(u32 lba, u32 count, u8* out) {
+    if (lba >= kModSectors) {
+        for (auto& m : g_mod_disc) if (lba >= m.lba && lba - m.lba <= m.size / kUser) {
+            memset(out, 0, size_t(count) * kUser);
+            FILE* f = _wfopen(m.path.c_str(), L"rb");
+            if (!f) return false;
+            bool ok = !_fseeki64(f, s64(lba - m.lba) * kUser, SEEK_SET);
+            if (ok) { size_t got = fread(out, 1, size_t(count) * kUser, f); (void)got; ok = !ferror(f); }
+            fclose(f);
+            return ok;
+        }
+        return false;
+    }
     std::vector<u8> raw(size_t(count) * kRaw);
     if (_fseeki64(g_disc, s64(lba) * kRaw, SEEK_SET)) return false;
     if (fread(raw.data(), kRaw, count, g_disc) != count) return false;
     for (u32 i = 0; i < count; i++) memcpy(out + size_t(i) * kUser, &raw[size_t(i) * kRaw + kHeader], kUser);
+    for (auto& p : g_index_changes) if (p.sector >= lba && p.sector < lba + count) {
+        u8* at = out + size_t(p.sector - lba) * kUser + p.offset;       // an entry of the disc's index
+        const u32 v[4] = {p.lba, __builtin_bswap32(p.lba), p.size, __builtin_bswap32(p.size)};
+        memcpy(at + 2, v, 16);
+    }
     return true;
 }
 u32 le32(const u8* p) { u32 v; memcpy(&v, p, 4); return v; }
 
-struct Entry { u32 lba, size; std::string name; };
-bool find_file(std::string path, Entry& out) {
+struct Entry { u32 lba, size; std::string name; u32 sector = 0, offset = 0; };    // the last two: where the index has it
+bool find_file(std::string path, Entry& out, bool with_mods = true) {
     if (auto p = path.find(':'); p != std::string::npos) path.erase(0, p + 1);
     if (auto p = path.find(';'); p != std::string::npos) path.erase(p);
     std::vector<std::string> parts(1);
@@ -37,11 +75,15 @@ bool find_file(std::string path, Entry& out) {
         else parts.back() += (char)toupper((u8)ch);
     }
     if (parts.back().empty()) return false;
+    std::string whole;
+    for (auto& p : parts) whole += (whole.empty() ? "" : "/") + p;
+    if (with_mods && mod_entry(whole, out.lba, out.size)) { out.name = parts.back() + ";1"; return true; }
     u8 pvd[kUser];
     if (!read_sectors(16, 1, pvd)) return false;
     u32 lba = le32(pvd + 156 + 2), size = le32(pvd + 156 + 10);
     for (size_t i = 0; i < parts.size(); i++) {
         std::vector<u8> dir((size + kUser - 1) / kUser * size_t(kUser));
+        const u32 lba_of_dir = lba;
         if (dir.empty() || !read_sectors(lba, (u32)(dir.size() / kUser), dir.data())) return false;
         bool hit = false;
         for (size_t o = 0; o + 33 < dir.size() && !hit;) {
@@ -50,7 +92,7 @@ bool find_file(std::string path, Entry& out) {
             if (n < 34 || o + n > dir.size() || 33u + dir[o + 32] > n) return false;
             std::string id((char*)&dir[o + 33], dir[o + 32]), bare = id.substr(0, id.find(';'));
             if (bare == parts[i] && !!(dir[o + 25] & 2) == (i + 1 < parts.size())) {
-                lba = le32(&dir[o + 2]); size = le32(&dir[o + 10]); out.name = id; hit = true;
+                lba = le32(&dir[o + 2]); size = le32(&dir[o + 10]); out.name = id; out.sector = lba_of_dir + (u32)(o / kUser); out.offset = (u32)(o % kUser); hit = true;
             }
             o += n;
         }
@@ -163,7 +205,17 @@ void hle_rpc_loop(Ctx& c) {
 
 bool services_loading(u64 now) { return g_last_read && now < g_last_read + 6; }
 
-bool services_open_disc(const char* path) { return (g_disc = fopen(path, "rb")) != nullptr; }
+bool services_open_disc(const std::filesystem::path& path) {
+    g_disc = _wfopen(path.c_str(), L"rb");
+    if (!g_disc) return false;
+    for (auto& name : mods_files()) {
+        Entry e{};
+        if (!find_file(name, e, false)) { printf("mod: %s is not on the disc; the game only sees it if it asks by name\n", name.c_str()); continue; }
+        IndexChange c{e.sector, e.offset, 0, 0};
+        if (mod_entry(name, c.lba, c.size)) g_index_changes.push_back(c);
+    }
+    return true;
+}
 
 void hle_ok(Ctx& c) { ret(c, 0); }
 void hle_one(Ctx& c) { ret(c, 1); }

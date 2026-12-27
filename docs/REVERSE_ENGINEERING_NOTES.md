@@ -70,6 +70,8 @@ The sound engine's clock is timer 0: 147.456 MHz / 60000, about 2.5 ticks per mi
 
 - `TRIBE.NDX` is opened without a drive name and fails. The game carries on. This is believed to match the console.
 - `rom0:ROMVER` is refused; the game then uses the console language setting, reported as English.
+- Level files are found by reading the disc's index sectors directly, not by asking for a name. Sound files and videos
+  are opened by name.
 - `MAP1` is the main menu. It looks for saves in `BASLUS-20478pksave`.
 - The game sets its internal window title to "Rayman M", left over from the engine's previous project.
 
@@ -109,7 +111,9 @@ In memory: a level file offset `x` is at `level base + x - 4` (`0xDEE5F0` in eve
 - Vertex unit memory: `0`-`3` picture to clip space, `36`-`39` object to picture, `40`-`43` object to view, `44`-`51`
   planes and bounding sphere, `35.w` clipping class. Input: count, positions from `+1`, texture coordinates from `+121`.
 
-## Videos`.PSS` holds MPEG-2 (640x448, 30 pictures per second, progressive) and stereo ADPCM at 22050 Hz in packets marked
+## Videos
+
+`.PSS` holds MPEG-2 (640x448, 30 pictures per second, progressive) and stereo ADPCM at 22050 Hz in packets marked
 `FF 90 00 <track>`. Function `0x1DA8A0` returns the track for the chosen language: 0 English, 1 French.
 
 ## Useful addresses

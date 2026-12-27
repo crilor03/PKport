@@ -1,5 +1,7 @@
 // The game itself: window, keyboard, controllers and sound output (SDL3).
+#include "core.h"
 #include "frontend.h"
+#include "mod_layer.h"
 #include "render.h"
 #include "runtime.h"
 #include "scene.h"
@@ -8,9 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -19,107 +19,67 @@ namespace {
 SDL_Window* g_window;
 SDL_AudioStream* g_audio;
 SDL_Gamepad* g_pad;
-struct Settings {
-    int width = 1280, height = 720;
-    float scale = 0, aspect = 0, rate = 0;       // 0 = automatic
-    bool fullscreen = false, vsync = true, videos = true;
-    float master = 1, music = 1, effects = 1, dead_zone = 0.15f;
-    std::map<std::string, SDL_Scancode> keys = {
-        {"up", SDL_SCANCODE_UP}, {"down", SDL_SCANCODE_DOWN}, {"left", SDL_SCANCODE_LEFT}, {"right", SDL_SCANCODE_RIGHT},
-        {"cross", SDL_SCANCODE_SPACE}, {"square", SDL_SCANCODE_F}, {"circle", SDL_SCANCODE_E}, {"triangle", SDL_SCANCODE_Q},
-        {"start", SDL_SCANCODE_RETURN}, {"select", SDL_SCANCODE_TAB}, {"l1", SDL_SCANCODE_1}, {"r1", SDL_SCANCODE_LSHIFT}, {"l2", SDL_SCANCODE_2},
-        {"r2", SDL_SCANCODE_3}, {"l3", SDL_SCANCODE_Z}, {"r3", SDL_SCANCODE_X}, {"stick_up", SDL_SCANCODE_W}, {"stick_down", SDL_SCANCODE_S},
-        {"stick_left", SDL_SCANCODE_A}, {"stick_right", SDL_SCANCODE_D}, {"look_up", SDL_SCANCODE_I}, {"look_down", SDL_SCANCODE_K},
-        {"look_left", SDL_SCANCODE_J}, {"look_right", SDL_SCANCODE_L}};
-} g_set;
+pk::Settings g_set;
+fs::path g_root;
+std::map<std::string, SDL_Scancode> g_keys;      // console button or direction -> key
+struct PadInput { SDL_GamepadButton button = SDL_GAMEPAD_BUTTON_INVALID; SDL_GamepadAxis trigger = SDL_GAMEPAD_AXIS_INVALID; };
+std::map<std::string, PadInput> g_pad_map;
+float g_dead_zone = 0.15f;
+bool g_rumble = true, g_fullscreen = false;
 const std::map<std::string, u16> kButtons = {
     {"up", PadUp}, {"down", PadDown}, {"left", PadLeft}, {"right", PadRight}, {"cross", PadCross}, {"square", PadSquare}, {"circle", PadCircle},
     {"triangle", PadTriangle}, {"start", PadStart}, {"select", PadSelect}, {"l1", PadL1}, {"r1", PadR1}, {"l2", PadL2}, {"r2", PadR2}, {"l3", PadL3}, {"r3", PadR3}};
 
-// config/game.ini: "name = value" lines. Entries that are missing are added with their defaults, so the file
-// always shows everything there is to change.
-void load_settings(const fs::path& file) {
-    std::ifstream in(file);
-    std::string text;
-    std::set<std::string> seen;
-    auto ratio = [](const std::string& v) {
-        float a = 0, b = 0;
-        return sscanf(v.c_str(), "%f:%f", &a, &b) == 2 && a > 0 && b > 0 ? a / b : (float)atof(v.c_str());
-    };
-    for (std::string line; std::getline(in, line);) {
-        text += line + "\n";
-        line = line.substr(0, line.find('#'));
-        size_t eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        auto trim = [](std::string s) { size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r"); return a == std::string::npos ? "" : s.substr(a, b - a + 1); };
-        std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-        double n = atof(v.c_str());                 // "auto" counts as 0
-        seen.insert(k);
-        if (k == "render_scale") g_set.scale = n <= 0 ? 0 : std::clamp((float)n, 0.5f, 8.0f);
-        else if (k == "aspect_ratio") g_set.aspect = ratio(v) <= 0 ? 0 : std::clamp(ratio(v), 1.3333f, 2.1333f);
-        else if (k == "frame_rate") g_set.rate = n <= 0 ? 0 : std::clamp((float)n, 60.0f, 500.0f);
-        else if (k == "vsync") g_set.vsync = n != 0;
-        else if (k == "window_width") g_set.width = std::clamp((int)n, 320, 7680);
-        else if (k == "window_height") g_set.height = std::clamp((int)n, 240, 4320);
-        else if (k == "fullscreen") g_set.fullscreen = n != 0;
-        else if (k == "videos") g_set.videos = n != 0;
-        else if (k == "volume_master") g_set.master = std::clamp((float)n, 0.0f, 1.0f);
-        else if (k == "volume_music") g_set.music = std::clamp((float)n, 0.0f, 1.0f);
-        else if (k == "volume_effects") g_set.effects = std::clamp((float)n, 0.0f, 1.0f);
-        else if (k == "stick_dead_zone") g_set.dead_zone = std::clamp((float)n, 0.0f, 0.9f);
-        else if (k.starts_with("key_") && g_set.keys.count(k.substr(4))) {
-            SDL_Scancode s = SDL_GetScancodeFromName(v.c_str());
-            if (s != SDL_SCANCODE_UNKNOWN) g_set.keys[k.substr(4)] = s;
-            else printf("settings: unknown key '%s' for %s\n", v.c_str(), k.c_str());
-        } else printf("settings: unknown entry '%s'\n", k.c_str());
+float limited(const char* key, float low, float high) { return std::clamp((float)g_set.number(key), low, high); }
+
+void read_settings() {
+    const fs::path file = g_root / "config/game.ini";
+    g_set.load(file);
+    for (auto& p : g_set.problems) printf("settings: %s\n", p.c_str());
+    g_set.save(file);                               // so that the file always shows everything there is to change
+    pk::Settings standard;
+    standard.reset();
+    for (auto& i : pk::Settings::all()) {
+        std::string k = i.key;
+        if (k.starts_with("key_")) {
+            SDL_Scancode c = SDL_GetScancodeFromName(g_set.get(k).c_str());
+            if (c == SDL_SCANCODE_UNKNOWN) { printf("settings: unknown key '%s' for %s\n", g_set.get(k).c_str(), k.c_str()); c = SDL_GetScancodeFromName(standard.get(k).c_str()); }
+            g_keys[k.substr(4)] = c;
+        } else if (k.starts_with("pad_")) {
+            PadInput in{SDL_GetGamepadButtonFromString(g_set.get(k).c_str()), SDL_GetGamepadAxisFromString(g_set.get(k).c_str())};
+            if (in.button == SDL_GAMEPAD_BUTTON_INVALID && in.trigger == SDL_GAMEPAD_AXIS_INVALID) {
+                printf("settings: unknown controller button '%s' for %s\n", g_set.get(k).c_str(), k.c_str());
+                in = {SDL_GetGamepadButtonFromString(standard.get(k).c_str()), SDL_GetGamepadAxisFromString(standard.get(k).c_str())};
+            }
+            g_pad_map[k.substr(4)] = in;
+        }
     }
-    in.close();
-    // Files from before there was a wide picture hold the old defaults: 1280x960 at twice the console's size.
-    if (!seen.count("aspect_ratio") && g_set.width == 1280 && g_set.height == 960 && g_set.scale == 2) {
-        g_set.height = 720; g_set.scale = 0;
-        for (auto [from, to] : {std::pair<std::string, std::string>{"window_height = 960", "window_height = 720"}, {"render_scale = 2", "render_scale = auto"}})
-            if (size_t at = text.find(from); at != std::string::npos) text.replace(at, from.size(), to);
-    }
-    std::string more;
-    auto entry = [&](const std::string& k, const std::string& v, const char* help = "") { if (!seen.count(k)) more += (*help ? "# " + std::string(help) + "\n" : "") + k + " = " + v + "\n"; };
-    entry("aspect_ratio", "auto", "auto follows the window; or 4:3, 16:9, 16:10, up to 32:15");
-    entry("frame_rate", "auto", "auto follows the screen; or 60 (as on the console, least delay), 120, 144...");
-    entry("vsync", "1");
-    entry("render_scale", "auto", "auto matches the window; or 1 to 8 times the console's 640x448 (above the window's size it smooths edges)");
-    entry("window_width", std::to_string(g_set.width)); entry("window_height", std::to_string(g_set.height));
-    for (auto [k, v] : {std::pair{"fullscreen", "0"}, {"videos", "1"}, {"volume_master", "1"}, {"volume_music", "1"}, {"volume_effects", "1"}, {"stick_dead_zone", "0.15"}}) entry(k, v);
-    for (auto& [k, s] : g_set.keys) entry("key_" + k, SDL_GetScancodeName(s));
-    if (more.empty()) return;
-    if (text.empty()) text = "# PK settings. Changes apply the next time the game starts.\n";
-    std::ofstream(file) << text << more;
+    g_dead_zone = limited("stick_dead_zone", 0, 0.9f);
+    g_rumble = g_set.on("rumble");
+    g_fullscreen = g_set.on("fullscreen");
 }
 void read_input(PadState& s) {
     const bool* k = SDL_GetKeyboardState(nullptr);
-    auto down = [&](const char* n) { return k[g_set.keys.at(n)]; };
+    auto down = [&](const char* n) { return k[g_keys.at(n)]; };
     bool alt = SDL_GetModState() & SDL_KMOD_ALT;            // Alt+Enter changes the window, not the game
     for (auto& [n, bit] : kButtons) if (down(n.c_str()) && !(alt && bit == PadStart)) s.buttons |= bit;
     auto axis = [&](const char* less, const char* more, u8& v) { if (down(less) != down(more)) v = down(less) ? 0 : 255; };
     axis("stick_left", "stick_right", s.lx); axis("stick_up", "stick_down", s.ly);
     axis("look_left", "look_right", s.rx); axis("look_up", "look_down", s.ry);
     if (!g_pad) return;
-    static const struct { SDL_GamepadButton from; u16 to; } map[] = {
-        {SDL_GAMEPAD_BUTTON_SOUTH, PadCross}, {SDL_GAMEPAD_BUTTON_EAST, PadCircle}, {SDL_GAMEPAD_BUTTON_WEST, PadSquare}, {SDL_GAMEPAD_BUTTON_NORTH, PadTriangle},
-        {SDL_GAMEPAD_BUTTON_BACK, PadSelect}, {SDL_GAMEPAD_BUTTON_START, PadStart}, {SDL_GAMEPAD_BUTTON_LEFT_STICK, PadL3}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, PadR3},
-        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, PadL1}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PadR1}, {SDL_GAMEPAD_BUTTON_DPAD_UP, PadUp}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, PadDown},
-        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, PadLeft}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PadRight}};
-    for (auto& m : map) if (SDL_GetGamepadButton(g_pad, m.from)) s.buttons |= m.to;
-    if (SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000) s.buttons |= PadL2;
-    if (SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000) s.buttons |= PadR2;
-    auto stick = [&](SDL_GamepadAxis ax, SDL_GamepadAxis ay, u8& x, u8& y) {
+    for (auto& [n, bit] : kButtons) {
+        const PadInput& in = g_pad_map.at(n);
+        if (in.button != SDL_GAMEPAD_BUTTON_INVALID ? SDL_GetGamepadButton(g_pad, in.button) : SDL_GetGamepadAxis(g_pad, in.trigger) > 8000) s.buttons |= bit;
+    }    auto stick = [&](SDL_GamepadAxis ax, SDL_GamepadAxis ay, u8& x, u8& y) {
         float fx = SDL_GetGamepadAxis(g_pad, ax) / 32767.0f, fy = SDL_GetGamepadAxis(g_pad, ay) / 32767.0f;
-        if (fx * fx + fy * fy < g_set.dead_zone * g_set.dead_zone) return;
+        if (fx * fx + fy * fy < g_dead_zone * g_dead_zone) return;
         x = (u8)std::clamp(128 + fx * 127.5f, 0.0f, 255.0f); y = (u8)std::clamp(128 + fy * 127.5f, 0.0f, 255.0f);
     };
     stick(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, s.lx, s.ly);
     stick(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, s.rx, s.ry);
 }
 void rumble(u8 small_motor, u8 large_motor) {
-    if (g_pad) SDL_RumbleGamepad(g_pad, (Uint16)(large_motor * 257), small_motor ? 0xffff : 0, 1000);
+    if (g_pad && g_rumble) SDL_RumbleGamepad(g_pad, (Uint16)(large_motor * 257), small_motor ? 0xffff : 0, 1000);
 }
 
 float screen_rate() {
@@ -130,6 +90,8 @@ float screen_rate() {
 void quit() {
     if (g_pad) SDL_RumbleGamepad(g_pad, 0, 0, 0);
     printf("closed by the player\n");
+    mods_report();
+    pk::write_status(g_root, {"closed", "", ""});
     sound_report();
     scene_report();
     fflush(stdout);
@@ -137,6 +99,8 @@ void quit() {
     _Exit(0);
 }
 void events(u64 pictures) {
+    static bool told = false;                       // the launcher waits for the first picture
+    if (!told && render_shown() > 0) { told = true; pk::write_status(g_root, {"running", "", ""}); }
     // One line every ten seconds: how many of the 599 possible pictures were really drawn.
     static u64 shown = 0;
     if (pictures % 600 == 0) {
@@ -157,8 +121,8 @@ void events(u64 pictures) {
             gfx_submit([w = (u32)e.window.data1, h = (u32)e.window.data2] { render_resize(w, h); }); break;
         case SDL_EVENT_KEY_DOWN:
             if (!e.key.repeat && (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))) {
-                g_set.fullscreen = !g_set.fullscreen;
-                SDL_SetWindowFullscreen(g_window, g_set.fullscreen);
+                g_fullscreen = !g_fullscreen;
+                SDL_SetWindowFullscreen(g_window, g_fullscreen);
             }
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
@@ -183,40 +147,83 @@ void failed(const char* text) {
 } // namespace
 
 int main(int argc, char** argv) {
-    // The workspace is the first folder above the program that holds the extracted game files.
-    fs::path root = argc > 1 && std::string(argv[1]) != "-" ? fs::path(argv[1]) : fs::absolute(fs::path(argv[0])).parent_path();
+    const bool given = argc > 1 && std::string(argv[1]) != "-";
+    g_root = given ? pk::path_of(argv[1]) : pk::find_root(fs::path(argv[0]));
     const fs::path exe = "assets/extracted/files/SLUS_204.78", disc = "assets/extracted/disc/game.bin";
-    while (!fs::exists(root / exe) && root.has_relative_path()) root = root.parent_path();
-    if (!fs::exists(root / exe) || !fs::exists(root / disc)) { failed("The extracted game files were not found. See docs/BUILD_INSTRUCTIONS.md."); return 1; }
-    fs::create_directories(root / "logs");
-    fs::create_directories(root / "config");
-    if (!freopen((root / "logs/game.log").string().c_str(), "w", stdout)) return 1;
-    load_settings(root / "config/game.ini");
+    std::error_code e;
+    fs::create_directories(g_root / "logs", e);
+    if (!_wfreopen((g_root / "logs/game.log").c_str(), L"w", stdout)) return 1;
+    auto refuse = [](const char* text) { printf("%s\n", text); pk::write_status(g_root, {"error", text, ""}); failed(text); return 1; };
+    if (!fs::exists(g_root / exe, e) || !fs::exists(g_root / disc, e)) return refuse("The game data was not found. Install it from the launcher.");
+    pk::write_status(g_root, {"starting", "", ""});
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return refuse(SDL_GetError());
+    read_settings();
 
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) { failed(SDL_GetError()); return 1; }
-    g_window = SDL_CreateWindow("PK: Out of the Shadows", g_set.width, g_set.height, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (g_set.fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
-    if (!g_window) { failed(SDL_GetError()); return 1; }
-    int w, h;
-    SDL_GetWindowSizeInPixels(g_window, &w, &h);
+    int screens = 0;
+    SDL_DisplayID* list = SDL_GetDisplays(&screens), screen = SDL_GetPrimaryDisplay();
+    if (int m = (int)g_set.number("monitor"); list && m > 0 && m <= screens) screen = list[m - 1];
+    SDL_free(list);
+    SDL_PropertiesID w = SDL_CreateProperties();
+    SDL_SetStringProperty(w, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "PK: Out of the Shadows");
+    SDL_SetNumberProperty(w, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(screen));
+    SDL_SetNumberProperty(w, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(screen));
+    SDL_SetNumberProperty(w, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, (int)limited("window_width", 320, 7680));
+    SDL_SetNumberProperty(w, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, (int)limited("window_height", 240, 4320));
+    SDL_SetNumberProperty(w, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (g_fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+    g_window = SDL_CreateWindowWithProperties(w);
+    SDL_DestroyProperties(w);
+    if (!g_window) return refuse(SDL_GetError());
+    int width, height;
+    SDL_GetWindowSizeInPixels(g_window, &width, &height);
     void* handle = SDL_GetPointerProperty(SDL_GetWindowProperties(g_window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
     render_set_rate(screen_rate());
-    PictureOptions options{g_set.scale, g_set.aspect, g_set.rate > 0 ? g_set.rate : screen_rate(), g_set.vsync};
-    printf("picture: window %dx%d, screen %.1f Hz, %.1f pictures per second wanted\n", w, h, screen_rate(), options.rate);
-    if (!render_open(handle, (u32)w, (u32)h, options)) { failed("Direct3D 11 could not be started. See logs/game.log."); return 1; }
+    PictureOptions options;
+    options.scale = g_set.number("render_scale") <= 0 ? 0 : limited("render_scale", 0.5f, 8);
+    options.aspect = pk::aspect_of(g_set.get("aspect_ratio"));
+    options.rate = g_set.number("frame_rate") <= 0 ? screen_rate() : limited("frame_rate", 60, 1000);
+    options.vsync = g_set.on("vsync");
+    options.filter = g_set.get("texture_filter") == "sharp" ? TextureFilter::Sharp : g_set.get("texture_filter") == "pixel" ? TextureFilter::Pixel : TextureFilter::Original;
+    printf("picture: window %dx%d, screen %.1f Hz, %.1f pictures per second wanted\n", width, height, screen_rate(), options.rate);
+    if (!render_open(handle, (u32)width, (u32)height, options)) return refuse("Direct3D 11 could not be started. See logs/game.log.");
 
     SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) && (g_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr))) {
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        SDL_AudioDeviceID device = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+        int n = 0;
+        SDL_AudioDeviceID* devices = SDL_GetAudioPlaybackDevices(&n);
+        for (int i = 0; i < n; i++) if (const char* t = SDL_GetAudioDeviceName(devices[i]); t && g_set.get("audio_device") == t) device = devices[i];
+        SDL_free(devices);
+        printf("sound: device %s\n", device == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK ? "chosen by Windows" : g_set.get("audio_device").c_str());
+        g_audio = SDL_OpenAudioDeviceStream(device, &spec, nullptr, nullptr);
+    }
+    if (g_audio) {
         SDL_ResumeAudioStreamDevice(g_audio);
         sound_set_output(output);
     } else printf("no sound device: %s\n", SDL_GetError());
-    sound_set_volume(g_set.master, g_set.music, g_set.effects);
+    sound_set_volume(limited("volume_master", 0, 1), limited("volume_music", 0, 1), limited("volume_effects", 0, 1));
 
-    video_enable(g_set.videos);
+    video_enable(g_set.on("videos"));
     pad_set_source(read_input, rumble);
     kernel_on_vblank(events);
-    rt_on_stop([](const char* why) { failed((std::string("The game had to stop: ") + why + "\n\nDetails are in logs/game.log.").c_str()); });
-    if (!services_open_disc((root / disc).string().c_str()) || !memcard_open_folder((root / "saves/memcard1").string().c_str()) ||
-        !rt_load_game((root / exe).string().c_str(), 0)) { failed("The game files could not be opened. See logs/game.log."); return 1; }
+    services_on_text([](const std::string& t) {
+        if (t.find("load area : GAMEBIN\\") == std::string::npos) return;
+        std::string map = t.substr(t.find_last_of('\\') + 1);
+        while (!map.empty() && isspace((unsigned char)map.back())) map.pop_back();
+        if (map != "fix") pk::write_status(g_root, {"running", "", map});
+    });
+    rt_on_stop([](const char* why) {
+        pk::write_status(g_root, {"error", std::string("The game had to stop: ") + why, ""});
+        failed((std::string("The game had to stop: ") + why + "\n\nDetails are in logs/game.log.").c_str());
+    });
+    mods_open(g_root, g_set.on("dump_assets"));
+
+    std::string card = g_set.get("save_card"), message;
+    for (char c : card) if (!isalnum((unsigned char)c) && c != '-' && c != '_') { card = "memcard1"; break; }
+    pk::Saves saves(g_root);
+    saves.backup(card, true, message);              // what the card held before this session
+    printf("save: card '%s'\n", card.c_str());
+    if (!services_open_disc((g_root / disc).c_str()) || !memcard_open_folder((g_root / "saves" / card).c_str()) || !rt_load_game((g_root / exe).c_str(), 0))
+        return refuse("The game files could not be opened. See logs/game.log.");
     if (argc > 2) rt_first_map(argv[2]);        // development aid
     kernel_boot([](Ctx& c) {
         rt_dispatch(c, g_entry);

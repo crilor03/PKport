@@ -23,6 +23,10 @@ palette with alpha in the range 0-0x80. The game loads these itself, so the port
 
 Raw 24-bit RGB, no header: 786,432 bytes is 512x512, 196,608 bytes is 256x256. Not yet viewed.
 
+## Save file
+
+See `SAVE_SYSTEM.md`.
+
 ## `.PSS` videos
 
 MPEG program streams. See the reverse engineering notes.

@@ -1,5 +1,6 @@
 // Development runtime for translated code: memory, dispatch and boot tracing.
 // It reports the first unimplemented service instead of faking a result.
+#include "mod_layer.h"
 #include "runtime.h"
 #include "frontend.h"
 #include "scene.h"
@@ -43,6 +44,7 @@ void rt_stop(const char* why, u32 a, u32 b) {
     printf("\n");
     sound_report();
     gfx_report();
+    mods_report();
     if (getenv("PK_DUMP_PROGRAMS")) gfx_dump_programs(getenv("PK_DUMP_PROGRAMS"));
     fflush(stdout);
     if (g_on_stop) g_on_stop(why);
@@ -128,8 +130,8 @@ std::string rt_guest_string(u32 a, size_t limit) {
 
 void rt_float_mode() { _mm_setcsr(_mm_getcsr() | 0x8040 | 0x6000); }    // flush denormals, round toward zero; per thread
 
-bool rt_load_game(const char* executable, int seconds) {
-    FILE* f = fopen(executable, "rb");
+bool rt_load_game(const std::filesystem::path& executable, int seconds) {
+    FILE* f = _wfopen(executable.c_str(), L"rb");
     if (!f) { puts("cannot open game executable"); return false; }
     fseek(f, g_image_offset, SEEK_SET);
     size_t got = fread(g_ram + g_image_base, 1, g_image_size, f);

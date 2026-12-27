@@ -2,6 +2,7 @@
 #pragma once
 #include "guest.h"
 
+#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <string>
@@ -15,7 +16,7 @@ void rt_count_syscall(s32 n);
 u32 rt_timer0_period();                          // compare value, or 0 while the timer is off
 void rt_check_time();
 void rt_on_stop(void (*fn)(const char* why));
-bool rt_load_game(const char* executable, int seconds); // maps the game image and starts the clock
+bool rt_load_game(const std::filesystem::path& executable, int seconds); // maps the game image and starts the clock
 bool rt_first_map(const std::string& name);      // development aid: start in this map instead of the menu
 std::string rt_guest_string(u32 a, size_t limit = 512);
 
@@ -32,7 +33,7 @@ void kernel_wake(u32 thread);
 void kernel_dma_done(u32 channel);
 void kernel_sleep();
 
-bool services_open_disc(const char* path);
+bool services_open_disc(const std::filesystem::path& path);
 void services_on_text(void (*fn)(const std::string&)); // the game's own log messages
 bool services_loading(u64 now);                  // the disc was read during the last few pictures
 bool services_find_file(const std::string& path, u32& lba, u32& size);
@@ -52,7 +53,7 @@ void sound_set_volume(float master, float music, float effects);
 void sound_video(const u8* adpcm, size_t bytes);  // stereo at 22050 Hz; null ends the video's sound
 void video_enable(bool on);
 
-bool memcard_open_folder(const char* path);
+bool memcard_open_folder(const std::filesystem::path& path);
 bool memcard_serve(u32 fno, u32 msg, u32 recv, u32 rsize);
 
 enum PadButton : u16 {

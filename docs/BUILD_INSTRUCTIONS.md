@@ -10,7 +10,7 @@ All tools are portable and live in `D:\PKport\tools`. Python 3 is the only syste
 | llvm-mingw | 20261215 ucrt x86_64 | `3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797` |
 | MAME (for `chdman`) | 0.289 | `a1aa7912168c9d1b05e611906bc21b8b9be3935822aead36d12a1da363150b7d` |
 
-Run these from `D:\PKport`. The first two are needed once.
+Run these from `D:\PKport`. The first two are needed once; the first can also be done from the launcher.
 
 ```powershell
 tools\mame\chdman.exe extractcd -i disneyspkoutoftheshadows.chd -o assets\extracted\disc\game.cue -ob assets\extracted\disc\game.bin
@@ -30,10 +30,16 @@ The vertex programs must be captured once from the running game. Create `temp\vu
 `PK_DUMP_PROGRAMS=temp/vu`, run `boot_probe` for the maps `MAP1`, `WLD1LV1` and `WLD3LV3`, copy the files from
 `temp\vu` to `assets\extracted\programs` and translate again. The program names any that are missing.
 
+Make the launcher's pictures from your own disc, once:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\scripts\launcher_art.ps1
+```
+
 Play:
 
 ```powershell
-build\dev\pk_game_dev.exe
+build\dev\pk_launcher_dev.exe
 ```
 
 Run every test, about eight minutes (the continuous playthrough is the long part):
@@ -46,7 +52,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run_all.ps1
 `PK_SHOTS` (picture numbers to save), `PK_SHOT_DIR`, `PK_WAV` (raw 48 kHz sound), `PK_VIDEOS`, `PK_SPEED`, `PK_TRACE`
 (draw list of one picture) and `PK_PROFILE` (from,to in seconds). `PK_SPEED=0` is virtual time: as fast as possible and
 repeatable. `bot:<number>` in place of the buttons is an automatic player. `PK_DUMP_RAM` saves the game memory,
-`PK_ASPECT`, `PK_SCALE` and `PK_BETWEEN` try the picture options, `PK_WATCH` lists the code that uses an address, `PK_POKE` and `PK_GO` change a value or move the hero, `PK_TOUR` follows a script such as `tests/playthrough.txt`.
+`PK_ASPECT`, `PK_SCALE` and `PK_BETWEEN` try the picture options, `PK_WATCH` lists the code that uses an address, `PK_FILTER` picks the texture filter, `PK_MODS` names a folder with mods and config, `PK_DUMP` copies textures and sounds, `PK_POKE` and `PK_GO` change a value or move the hero, `PK_TOUR` follows a script such as `tests/playthrough.txt`.
 
 SDL 3.4.22 (`SDL3-devel-3.4.22-mingw.zip`, SHA-256 `18ae5d4d6fd5ee3d2f1b1333d317f849a3e0ac4dc1c607e2d8adc20a652ad24f`,
 zlib licence) goes in `third_party\sdl3`.

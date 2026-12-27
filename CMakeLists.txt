@@ -17,11 +17,22 @@ target_include_directories(pk_game PUBLIC engine/guest "${PK_GENERATED}")
 target_compile_options(pk_game PRIVATE -O1 -g0 -fno-strict-aliasing -fwrapv -ffp-contract=off
   -frounding-math -msse4.1 -Wno-unused-label -Wno-parentheses-equality -Wno-tautological-compare)
 
+# Settings, mods, saves, installation: used by the game and by the launcher.
+add_library(pk_core STATIC engine/core/base.cpp engine/core/mods.cpp engine/core/saves.cpp engine/core/install.cpp engine/core/image.cpp)
+target_include_directories(pk_core PUBLIC engine/core)
+target_link_libraries(pk_core PUBLIC bcrypt windowscodecs ole32 uuid)
+target_compile_options(pk_core PRIVATE -O2 -Wall)
+
+add_executable(core_test tests/core_test.cpp)
+target_link_libraries(core_test PRIVATE pk_core)
+target_compile_options(core_test PRIVATE -O1 -Wall)
+target_link_options(core_test PRIVATE -static)
+
 add_library(pk_runtime OBJECT engine/guest/runtime.cpp engine/guest/kernel.cpp engine/guest/services.cpp
-  engine/guest/memcard.cpp engine/guest/pad.cpp engine/guest/sound.cpp
+  engine/guest/memcard.cpp engine/guest/mod_layer.cpp engine/guest/pad.cpp engine/guest/sound.cpp
   engine/gfx/frontend.cpp engine/gfx/scene.cpp engine/gfx/render_d3d11.cpp engine/media/mpeg2.cpp engine/media/player.cpp "${PK_GENERATED}/vu_programs.cpp")
 target_include_directories(pk_runtime PUBLIC engine/gfx engine/media)
-target_link_libraries(pk_runtime PUBLIC pk_game d3d11 dxgi d3dcompiler dxguid winmm)
+target_link_libraries(pk_runtime PUBLIC pk_game pk_core d3d11 dxgi d3dcompiler dxguid winmm)
 target_compile_options(pk_runtime PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)
 
 foreach(program boot_probe service_test video_test)
@@ -48,3 +59,9 @@ target_link_libraries(pk_game_dev PRIVATE pk_runtime "${PK_SDL}/lib/libSDL3.dll.
 target_compile_options(pk_game_dev PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)
 target_link_options(pk_game_dev PRIVATE -static -Wl,--stack,67108864)
 add_custom_command(TARGET pk_game_dev POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PK_SDL}/bin/SDL3.dll" "$<TARGET_FILE_DIR:pk_game_dev>")
+# The launcher. The final PK Launcher.exe is only made after the last milestone.
+add_executable(pk_launcher_dev WIN32 launcher/main.cpp launcher/app.cpp launcher/pages.cpp launcher/ui.cpp launcher/canvas.cpp)
+target_include_directories(pk_launcher_dev PRIVATE launcher "${PK_SDL}/include")
+target_link_libraries(pk_launcher_dev PRIVATE pk_core d2d1 dwrite shell32 "${PK_SDL}/lib/libSDL3.dll.a")
+target_compile_options(pk_launcher_dev PRIVATE -O2 -Wall)
+target_link_options(pk_launcher_dev PRIVATE -static)

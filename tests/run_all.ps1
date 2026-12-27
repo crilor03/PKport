@@ -14,12 +14,16 @@ Add-Job1 'card_and_pad' 'build\dev\service_test.exe' @('assets\extracted\files\S
 foreach ($v in @(@('LOGOS', 685), @('PKLOGO', 271), @('DEMO', 901), @('INTRO', 7969), @('OUTRO', 1204))) { Add-Job1 "video_$($v[0])" 'build\dev\video_test.exe' @($disc, "\VIDEOS\$($v[0]).PSS", $v[1]) }
 Add-Job1 'playthrough' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\playthrough_test.ps1')
 $jobs.Keys | Where-Object { $_ -ne 'playthrough' } | ForEach-Object { $jobs[$_] } | Wait-Process -Timeout 120
+Add-Job1 'pc_side' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\pc_side_test.ps1')
 Add-Job1 'start_up' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\boot_test.ps1')
 $jobs['start_up'] | Wait-Process -Timeout 90
 Add-Job1 'levels' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\levels_test.ps1')
 $jobs['levels'] | Wait-Process -Timeout 200
 Add-Job1 'picture' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\picture_test.ps1')
 $jobs['picture'] | Wait-Process -Timeout 200
+$jobs['pc_side'] | Wait-Process -Timeout 200
+Add-Job1 'mods' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\mods_test.ps1')
+$jobs['mods'] | Wait-Process -Timeout 120
 Add-Job1 'repeat' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\repeat_test.ps1')
 $jobs['repeat'] | Wait-Process -Timeout 90
 $jobs['playthrough'] | Wait-Process -Timeout 600

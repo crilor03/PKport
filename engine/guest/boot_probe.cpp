@@ -1,6 +1,7 @@
 // Runs the original program from its entry point until a missing service or the
 // time limit stops it. Buttons can be pressed on schedule to get past screens.
 #include "frontend.h"
+#include "mod_layer.h"
 #include "render.h"
 #include "runtime.h"
 #include "scene.h"
@@ -236,6 +237,7 @@ int main(int argc, char** argv) {
         services_on_text(tour_text);
         pad_set_source([](PadState& s) { tour_pad(s); }, [](u8, u8) {});
     }
+    if (const char* m = getenv("PK_MODS")) mods_open(m, getenv("PK_DUMP") != nullptr);    // folder that holds mods and config
     if (!services_open_disc(argv[2])) { puts("cannot open disc image"); return 1; }
     if (!memcard_open_folder(argv[3])) { puts("cannot open memory card folder"); return 1; }
     if (!rt_load_game(argv[1], argc > 4 ? atoi(argv[4]) : 10)) return 1;
@@ -287,6 +289,7 @@ int main(int argc, char** argv) {
     static std::vector<float> between;
     if (const char* p = getenv("PK_BETWEEN")) while (*p) { char* e; between.push_back(strtof(p, &e)); if (e == p) break; p = *e ? e + 1 : e; }
     PictureOptions options;
+    if (const char* f = getenv("PK_FILTER")) options.filter = *f == 's' ? TextureFilter::Sharp : *f == 'p' ? TextureFilter::Pixel : TextureFilter::Original;
     options.scale = getenv("PK_SCALE") ? (float)atof(getenv("PK_SCALE")) : 1;
     options.aspect = getenv("PK_ASPECT") ? (float)atof(getenv("PK_ASPECT")) : 4.0f / 3;
     options.rate = between.empty() ? 60.0f : 120.0f;

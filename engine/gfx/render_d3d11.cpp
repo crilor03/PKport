@@ -159,12 +159,27 @@ bool compile(const char* entry, const char* model, Com<ID3DBlob>& out) {
     return check(r, entry);
 }
 
-Com<ID3D11ShaderResourceView> make_image(u32 w, u32 h, const u32* rgba) {
-    D3D11_TEXTURE2D_DESC d{w, h, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, {1, 0}, D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0};
-    D3D11_SUBRESOURCE_DATA s{rgba, w * 4, 0};
+Com<ID3D11ShaderResourceView> make_image(u32 w, u32 h, const u32* rgba, bool smaller = false) {
+    D3D11_SUBRESOURCE_DATA s[14]{{rgba, w * 4, 0}};
+    std::vector<std::vector<u32>> levels;                   // each half the size of the one before, for the sharp filter
+    for (u32 a = w, b = h; smaller && (a > 1 || b > 1) && levels.size() < 13;) {
+        const u32* from = (const u32*)s[levels.size()].pSysMem;
+        const u32 na = std::max(1u, a / 2), nb = std::max(1u, b / 2);
+        std::vector<u32> to(na * nb);
+        for (u32 y = 0; y < nb; y++) for (u32 x = 0; x < na; x++) {
+            const u32 x2 = std::min(x * 2 + 1, a - 1), y2 = std::min(y * 2 + 1, b - 1), p[4] = {from[y * 2 * a + x * 2], from[y * 2 * a + x2], from[y2 * a + x * 2], from[y2 * a + x2]};
+            u32 v = 0;
+            for (int c = 0; c < 32; c += 8) v |= (((p[0] >> c & 255) + (p[1] >> c & 255) + (p[2] >> c & 255) + (p[3] >> c & 255) + 2) / 4) << c;
+            to[y * na + x] = v;
+        }
+        levels.push_back(std::move(to));
+        a = na; b = nb;
+        s[levels.size()] = {levels.back().data(), a * 4, 0};
+    }
+    D3D11_TEXTURE2D_DESC d{w, h, (UINT)levels.size() + 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, {1, 0}, D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0};
     Com<ID3D11Texture2D> t;
     Com<ID3D11ShaderResourceView> v;
-    if (check(dev->CreateTexture2D(&d, &s, t.put()), "image")) check(dev->CreateShaderResourceView(t.p, nullptr, v.put()), "image view");
+    if (check(dev->CreateTexture2D(&d, s, t.put()), "image")) check(dev->CreateShaderResourceView(t.p, nullptr, v.put()), "image view");
     return v;
 }
 u32 px(u32 console, float scale) { return std::max(1u, (u32)std::lround(console * scale)); }
@@ -244,10 +259,23 @@ ID3D11SamplerState* sampler(bool ws, bool wt, bool linear) {
     auto& b = g_samplers[ws | wt << 1 | linear << 2];
     if (!b) {
         D3D11_SAMPLER_DESC d{};
-        d.Filter = linear ? D3D11_FILTER_MIN_MAG_MIP_LINEAR : D3D11_FILTER_MIN_MAG_MIP_POINT;
+        d.Filter = !linear || g_options.filter == TextureFilter::Pixel ? D3D11_FILTER_MIN_MAG_MIP_POINT : g_options.filter == TextureFilter::Sharp ? D3D11_FILTER_ANISOTROPIC : D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        d.MaxAnisotropy = 16;
         d.AddressU = ws ? D3D11_TEXTURE_ADDRESS_WRAP : D3D11_TEXTURE_ADDRESS_CLAMP;
         d.AddressV = wt ? D3D11_TEXTURE_ADDRESS_WRAP : D3D11_TEXTURE_ADDRESS_CLAMP;
         d.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        d.MaxLOD = D3D11_FLOAT32_MAX;
+        d.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        check(dev->CreateSamplerState(&d, b.put()), "sampler");
+    }
+    return b.p;
+}
+ID3D11SamplerState* screen_sampler() {                      // the finished picture, whatever the texture filter
+    static Com<ID3D11SamplerState> b;
+    if (!b) {
+        D3D11_SAMPLER_DESC d{};
+        d.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        d.AddressU = d.AddressV = d.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
         d.MaxLOD = D3D11_FLOAT32_MAX;
         d.ComparisonFunc = D3D11_COMPARISON_NEVER;
         check(dev->CreateSamplerState(&d, b.put()), "sampler");
@@ -288,7 +316,7 @@ void show(ID3D11ShaderResourceView* view, float u, float v, float wide, bool wai
     ctx->PSSetShader(screen_ps.p, nullptr, 0);
     ctx->VSSetConstantBuffers(0, 1, &constants.p);
     ctx->PSSetConstantBuffers(0, 1, &constants.p);
-    ID3D11SamplerState* s = sampler(false, false, true);
+    ID3D11SamplerState* s = screen_sampler();
     ctx->PSSetSamplers(0, 1, &s);
     ctx->PSSetShaderResources(0, 1, &view);
     ctx->OMSetBlendState(nullptr, nullptr, ~0u);
@@ -572,7 +600,7 @@ bool render_has_image(u64 key) {
 }
 void render_add_image(u64 key, u32 w, u32 h, const u32* rgba) {
     if (!dev) return;
-    Image i{make_image(w, h, rgba), w, h, g_frame};
+    Image i{make_image(w, h, rgba, g_options.filter == TextureFilter::Sharp), w, h, g_frame};
     std::lock_guard lock(g_image_lock);
     g_images[key] = std::move(i);
 }

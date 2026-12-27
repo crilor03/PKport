@@ -4,6 +4,7 @@
 // rate it is consumed, and voices end when their data ends. Everything is mixed
 // to 48 kHz stereo. Reverb is not reproduced. Message layouts come from the
 // modules on the disc.
+#include "mod_layer.h"
 #include "runtime.h"
 
 #include <algorithm>
@@ -135,6 +136,11 @@ void measure(Sample& s) {
     History h[2];
     decode(s.data.data(), s.data.size(), s.format.channels, h, q);
     s.pcm = std::move(q.pcm);
+    if (!s.data.empty()) {                      // another recording from a mod, or a copy for people who make them
+        const u64 key = mods_key(s.data.data(), s.data.size());
+        if (mods_dumping()) mods_dump_sound("sounds", key, s.format.rate, s.pcm);
+        if (mods_sound("sounds", key, s.format.rate, s.pcm)) { s.frames = (double)(s.pcm.size() / 2); s.loop_start = 0; }
+    }
     s.pcm.resize((size_t)s.frames * 2 + 2);
 }
 void preload(u32 handle, u32 event, u32 out) {
@@ -161,6 +167,9 @@ struct Stream {
     Queue queue;
     History history[2];
     Gain gain;
+    bool known = false;                         // looked up among the mods
+    std::vector<s16> other;                     // stereo sound of a mod, at the rate of the stream
+    size_t other_at = 0;
 };
 std::map<u32, std::shared_ptr<Stream>> g_streams;
 u32 g_raw_block = 0;                            // samples produced per step of the raw mixer
@@ -176,7 +185,25 @@ void request(const std::shared_ptr<Stream>& s, u32 units) {
         s->last = last || (!s->raw && got < units);
         s->buffered += s->chunk * got / s->units;
         const u8* p = g_mem + buf->at;
-        if (!s->raw) decode(p, size_t(got) * s->format.align, s->format.channels, s->history, s->queue);
+        if (!s->raw && !s->known && got * s->format.align >= 2048) {    // music is known by its first 2 KB
+            s->known = true;
+            const u64 key = mods_key(p, 2048);
+            u32 rate = 0;
+            std::vector<s16> in;
+            if (mods_dumping()) printf("music: %016llx, %u channels, %u Hz\n", (unsigned long long)key, s->format.channels, s->format.rate);
+            if (mods_sound("music", key, rate, in)) {
+                const double step = (double)rate / s->format.rate;
+                for (double t = 0; (size_t)t + 1 < in.size() / 2; t += step) {
+                    const size_t n = (size_t)t;
+                    const float f = (float)(t - (double)n);
+                    for (size_t c = 0; c < 2; c++) s->other.push_back((s16)(in[n * 2 + c] * (1 - f) + in[n * 2 + 2 + c] * f));
+                }
+            }
+        }
+        if (!s->raw && !s->other.empty()) {     // lasts as long as the original; starts again if it is shorter
+            for (u32 i = 0; i < got * 28; i++, s->other_at = (s->other_at + 1) % (s->other.size() / 2)) s->queue.add(s->other[s->other_at * 2], s->other[s->other_at * 2 + 1]);
+        }
+        else if (!s->raw) decode(p, size_t(got) * s->format.align, s->format.channels, s->history, s->queue);
         else for (u32 i = 0; i < got; i++) {
             s16 v[2];
             memcpy(v, p + i * s->format.align, s->format.align);
@@ -204,6 +231,9 @@ u32 play(u32 token, u32 handle) {
     s->paused = s->pending = s->last = false;
     s->buffered = s->clock = 0;
     s->queue = {};
+    s->known = false;
+    s->other.clear();
+    s->other_at = 0;
     s->history[0] = s->history[1] = {};
     s->buf = std::make_shared<Buffer>(s->units * s->format.align * 2);
     request(s, s->raw ? s->units : s->units * 2);

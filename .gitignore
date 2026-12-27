@@ -31,6 +31,8 @@ __pycache__/
 /saves/
 /config/*.local*
 /config/game.ini
+/config/mods.json
+/mods/
 *.token
 *.secret
 .env

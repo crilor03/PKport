@@ -20,7 +20,7 @@ constexpr int kFiles = 3;                       // the console also allows only 
 fs::path g_root;
 std::string g_cwd = "/";
 bool g_seen;
-struct Open { FILE* f = nullptr; bool read = false, write = false; };
+struct Open { FILE* f = nullptr; bool read = false, write = false; fs::path fresh, final; };
 Open g_open[kFiles];
 
 // Card names go straight to the host file system, so only plain names are accepted.
@@ -92,9 +92,14 @@ s32 open_file(const std::string& path, u32 mode) {
     if (slot == kFiles) return TooMany;
     bool exists = fs::is_regular_file(p, e), create = mode & 0x200;
     if (fs::is_directory(p, e) || (!exists && !create) || !fs::is_directory(p.parent_path(), e)) return NoEntry;
-    FILE* f = _wfopen(p.c_str(), create ? L"w+b" : mode & 2 ? L"r+b" : L"rb");
+    // Changes go to a second file that takes the place of the first when the game closes it. If the game
+    // stops half way, the save on the card is still the old, whole one.
+    const bool changes = create || (mode & 2);
+    fs::path fresh = g_root.parent_path() / (".writing-" + g_root.filename().string() + "-" + std::to_string(slot));
+    if (changes && !create && !fs::copy_file(p, fresh, fs::copy_options::overwrite_existing, e)) return Denied;
+    FILE* f = _wfopen((changes ? fresh : p).c_str(), create ? L"w+b" : changes ? L"r+b" : L"rb");
     if (!f) return Denied;
-    g_open[slot] = {f, !!(mode & 1), !!(mode & 2)};
+    g_open[slot] = {f, !!(mode & 1), !!(mode & 2), changes ? fresh : fs::path(), p};
     return slot;
 }
 
@@ -165,7 +170,7 @@ s32 read_file(u32 msg) {
 }
 } // namespace
 
-bool memcard_open_folder(const char* path) {
+bool memcard_open_folder(const fs::path& path) {
     std::error_code e;
     fs::create_directories(path, e);
     g_root = fs::absolute(path, e);
@@ -201,6 +206,7 @@ bool memcard_serve(u32 fno, u32 msg, u32 recv, u32 rsize) {
         if (fd >= kFiles || !g_open[fd].f) { r = Denied; break; }
         if (fno == 10) { r = fflush(g_open[fd].f) ? Full : Ok; break; }
         r = fclose(g_open[fd].f) ? Full : Ok;
+        if (!g_open[fd].fresh.empty() && r == Ok) { fs::rename(g_open[fd].fresh, g_open[fd].final, e); if (e) r = Denied; }
         g_open[fd] = {};
         break;
     }
