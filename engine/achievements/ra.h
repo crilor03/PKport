@@ -75,6 +75,8 @@ struct Here {
 };
 Here load_here(const fs::path& root);
 bool save_here(const fs::path& root, const Here& h);
+bool has_unlocks(const fs::path& root);                     // is there anything to erase?
+bool erase_unlocks(const fs::path& root);                   // everything unlocked, its dates, progress and what waits for the site; the list and its pictures stay
 Known own_list(const Here& h, bool italian);                // pictures: "art:<name>:<x>:<y>:<width>:<height>", a part of one from the player's disc
 bool own_picture(const std::string& badge, std::string& name, float (&part)[4]);
 bool import_page(const fs::path& root);                     // the site's page about the game, saved by the player in reference/achievements, becomes the list

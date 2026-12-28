@@ -1,6 +1,6 @@
 # Achievements
 
-The launcher's page with the trophy lists what there is to unlock and what is unlocked. It needs no account and no connection.
+The launcher's page ACHIEVEMENTS lists what there is to unlock and what is unlocked. It needs no account and no connection.
 Connecting to RetroAchievements is a choice.
 
 | | From the start | With the site's page saved | After connecting once |
@@ -11,7 +11,7 @@ Connecting to RetroAchievements is a choice.
 | Pictures | Parts of pictures from your own disc | The site's: grey while locked, in colour once unlocked | The same |
 
 **The site's page.** Open <https://retroachievements.org/game/20750> in your browser, save it with Ctrl+S as "Webpage, complete" in
-`reference\achievements` in the folder of the launcher, and open the page with the trophy. The launcher takes the names, descriptions,
+`reference\achievements` in the folder of the launcher, and open the page ACHIEVEMENTS. The launcher takes the names, descriptions,
 points and addresses of the pictures from it, and fetches the pictures that are missing from the site, once. Nothing of this is in Git
 or in the package: it is the site's.
 
@@ -26,9 +26,14 @@ unlocks, no leaderboards.
 
 1. Press PLAY. Each unlock gets a card in the upper right corner, less than half a second after what earned it. Loading a saved game
    gives you what it already contains, with one card for all of it.
-2. For the official set: trophy page, CONNECT, log in with your account of the site. LOG OUT forgets the account; the list stays.
+2. For the official set: ACHIEVEMENTS, CONNECT, log in with your account of the site. LOG OUT forgets the account; the list stays.
 
 `achievements = 0` in the settings (General) switches both off and keeps the game off the network.
+
+**Starting again.** SETTINGS, GENERAL, ERASE ALL asks once more and then locks everything on this computer: unlocks, dates, progress and what
+waits to be sent. The list, its pictures, the account and the saved games stay. Two things bring unlocks back: loading a saved game that
+has earned them (begin a new game for a clean start), and a refresh while logged in, since what is on the site stays there.
+
 ## What is stored and sent
 
 | | |
@@ -63,7 +68,7 @@ Only `https` addresses of `retroachievements.org` are ever contacted.
 
 ## The name of this program
 
-Every request says `PK-OutOfTheShadows-PC/0.18.0 (Windows NT 10.0) rcheevos/12.5`. Until the site knows that name it may
+Every request says `PK-OutOfTheShadows-PC/0.19.0 (Windows NT 10.0) rcheevos/12.5`. Until the site knows that name it may
 add a warning called "Unknown Emulator" to the list. To have it known, the owner of the project sends the name to
 [RAdmin](https://retroachievements.org/user/RAdmin) on the site. This has not been done.
 

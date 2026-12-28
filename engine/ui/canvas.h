@@ -15,7 +15,7 @@ struct Rect { float x = 0, y = 0, w = 0, h = 0; bool has(float px, float py) con
 struct Color { float r = 0, g = 0, b = 0, a = 1; Color fade(float k) const { return {r, g, b, a * k}; } };
 inline Color mix(Color a, Color b, float t) { return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t}; }
 enum class Align { Left, Center, Right };
-enum class Icon { Puzzle, Trophy, Gear, Play, Up, Down, Left, Right, Check, Warning, Lock, Folder, Plus };
+enum class Icon { Puzzle, Trophy, Gear, Play, Up, Down, Left, Right, Check, Warning, Lock, Folder, Plus, Floppy };
 
 class Canvas {
 public:

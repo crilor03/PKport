@@ -1,5 +1,6 @@
-# Scenes, targets and moving characters. About 45 seconds, eleven runs at once:
-# the enemy's green figure with the free camera, holding a button to skip, changing target, the right stick in the hint,
+# Scenes, targets and moving characters. About 50 seconds, fourteen runs at once:
+# the enemy's green figure with the free camera, holding a button to skip (also the engine's own films), one press for the
+# makers' names, changing target, the right stick and the left one in the hints and the texts of the helper,
 # characters that stay in one piece between two pictures, and the memory where RetroAchievements looks for things.
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 Set-Location $root
@@ -23,11 +24,14 @@ $all = @(
     (Start-Run 'tapped' 'Wld1Lv1' 50 'start@60' @{ PK_SHOTS = '1500'; PK_GO = $enemy; PK_HUD = '1'; PK_END = '2200'; PK_STICK = '1990:40:128:128:128:128:4000' }),
     (Start-Run 'results' 'Wld1Lv1' 50 'start@60' @{ PK_SHOTS = '1500'; PK_GO = '1900:76.87:6.86:10.47'; PK_HUD = '1'; PK_END = '3000'; PK_STICK = '2020:90:128:128:128:128:4000' }),
     (Start-Run 'pieces' 'Wld2Lv2' 50 'bot:11' @{ PK_END = '2700'; PK_SHOTS = '1500'; PK_BETWEEN = '1' }),
-    (Start-Run 'target' 'Wld2Lv3' 50 'bot:35' @{ PK_END = '1822'; PK_SHOTS = '1820'; PK_MARKS = '1'; PK_CAMERA = '1670:20:1.5:0'; PK_CAMERA_FROM = '1669'; PK_STICK = '1700:150:128:128:128:128:200' }),
+    (Start-Run 'target' 'Wld2Lv3' 50 'bot:35' @{ PK_HUD = '1'; PK_END = '1822'; PK_SHOTS = '1820'; PK_MARKS = '1'; PK_CAMERA = '1670:20:1.5:0'; PK_CAMERA_FROM = '1669'; PK_STICK = '1700:150:128:128:128:128:200' }),
     (Start-Run 'target_next' 'Wld2Lv3' 50 'bot:35' @{ PK_END = '1822'; PK_SHOTS = '1820'; PK_MARKS = '1'; PK_CAMERA = '1670:20:1.5:0'; PK_CAMERA_FROM = '1669'; PK_STICK = '1700:150:255:128:128:128:200' }),
     (Start-Run 'station' 'Wld2Lv1' 60 'start@60' @{ PK_JUDGE = "$dir/judge_station" -replace '\\', '/'; PK_GO = '1450:5.32:116.74:-25,2300:-346.45:179.82:58.11'; PK_POKE = '1500:d02d90=f'; PK_END = '2800' }),
     (Start-Run 'hurt' 'ZonMap' 60 'start@60' @{ PK_JUDGE = "$dir/judge_hurt" -replace '\\', '/'; PK_POKE = '1500:cd3d7c=642000,1600:d02e1c=c,1700:d02e58=3f000,1700:d02e5c=1800'; PK_END = '1800' }),
-    (Start-Run 'hint' 'Wld1Lv1' 50 'bot:24' @{ PK_END = '1892'; PK_SHOTS = '1890'; PK_STICKS = '1'; PK_POKE = '1500+:b4040c=5d3a' }))
+    (Start-Run 'tutorial' 'Wld1Lv1' 60 'start@60' @{ PK_END = '2702'; PK_SHOTS = '2700'; PK_STICKS = '1'; PK_WORDS = 'Enter'; PK_GO = '1450:114:-13:4,1560:0:-1.3:-25'; PK_STICK = '1640:20:128:128:128:0:0' }),
+    (Start-Run 'hint' 'Wld1Lv1' 50 'bot:24' @{ PK_END = '1892'; PK_SHOTS = '1890'; PK_STICKS = '1'; PK_POKE = '1500+:b4040c=b03a' }),
+    (Start-Run 'film_of_figures' 'ZonMap' 60 'start@60' @{ PK_END = '3400'; PK_SHOTS = '1250'; PK_HUD = '1'; PK_STICK = '1300:80:128:128:128:128:4000' }),
+    (Start-Run 'names' 'Wld1Lv1' 50 'cross@100' @{ PK_END = '900'; PK_VIDEOS = '1' }))
 $all | Wait-Process -Timeout 100
 foreach ($p in $all) { if (-not $p.HasExited) { $p.Kill() } }
 Add-Type -AssemblyName System.Drawing
@@ -55,9 +59,16 @@ Check "bodies and their stiff pieces come from the same moment, as on the consol
 Check "head and hands stay on the body in between ($($kept.Groups[1].Value) times, else up to $($kept.Groups[2].Value) pixels away)" ([int]$kept.Groups[1].Value -gt 1000)
 $marks = @(foreach ($n in 'target', 'target_next') { @(Select-String "$dir\$n.log" -Pattern '^target marked').Count })
 $d = [double]::Parse((python -I tests\picture_compare.py "$dir\target\Wld2Lv3_1820.png" "$dir\target_next\Wld2Lv3_1820.png"), [Globalization.CultureInfo]::InvariantCulture)
-Check "with the free camera on, the right stick changes the target held with R2 (the view turns to it: difference $([math]::Round($d, 1)))" ($marks[0] -gt 50 -and $marks[1] -gt 50 -and $d -gt 4)$blue = { param($c) $c.B -gt 200 -and $c.R -lt 60 -and $c.G -lt 60 }; $red = { param($c) $c.R -gt 60 -and $c.G -lt 30 -and $c.B -lt 30 }
-$blue = { param($c) $c.B -gt 200 -and $c.R -lt 60 -and $c.G -lt 60 }
-Check 'the hint for targets shows the right stick' ((Colour "$dir\hint\Wld1Lv1_1890.png" 0.5 0.2 0.7 0.4 $blue) -gt 5)
+Check "with the free camera on, the right stick changes the target held with R2 (the view turns to it: difference $([math]::Round($d, 1)))" ($marks[0] -gt 50 -and $marks[1] -gt 50 -and $d -gt 4)
+$blue = { param($c) $c.B -gt 200 -and $c.R -lt 60 -and $c.G -lt 60 }; $red = { param($c) $c.R -gt 200 -and $c.G -lt 60 -and $c.B -lt 60 }
+Check 'holding a target is play, not a scene to be skipped' (-not (Select-String "$dir\target.log" -Pattern '^scene begins at 1[5-9]\d\d' -Quiet))
+$t = "$dir\tutorial\Wld1Lv1_2700.png"; $h = "$dir\hint\Wld1Lv1_1890.png"
+Check 'the first lesson about targets asks for the right stick, above and in the text, and for no other' ((Colour $t 0.5 0.15 0.7 0.3 $blue) -gt 5 -and (Colour $t 0.3 0.75 0.5 0.95 $blue) -gt 0.5 -and (Colour $t 0 0 1 1 $red) -lt 0.02)
+Check 'where the small robot is driven, the left stick is shown' ((Colour $h 0.5 0.2 0.7 0.4 $red) -gt 5 -and (Colour $h 0 0 1 1 $blue) -lt 0.02)
+$f = Get-Content "$dir\film_of_figures.log" -Raw
+Check 'the entrance of Zondag, a film of the engine''s own figures, is skipped too, and the fight begins' ($f -match '(?s)hud on at 2\d\d\d, picture 1\d\d\d.*scene: skipped by the player')
+$f = Get-Content "$dir\names.log" -Raw
+Check 'one short press ends the makers'' names, and only the first film' ($f -match "LOGOS\.PSS' track 0, \d\d pictures[^\n]*stopped by the player" -and $f -match "PKLOGO\.PSS' track 0, 271 pictures, \d+ late, 0 errors\s")
 $s = Get-Content "$dir\station.log" -Raw; $h = Get-Content "$dir\hurt.log" -Raw
 Check 'Canyon finished with a teleport station: the level counts, "without a station" does not' ($s -match 'unlocked 504192 ' -and $s -notmatch 'unlocked 540219 ')
 Check 'Zondag beaten after losing health: the fight counts, "without damage" does not' ($h -match 'unlocked 504200 ' -and $h -notmatch 'unlocked 522123 ')

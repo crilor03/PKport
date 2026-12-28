@@ -51,7 +51,7 @@ target_compile_options(core_test PRIVATE -O1 -Wall)
 target_link_options(core_test PRIVATE -static)
 
 add_library(pk_runtime OBJECT engine/guest/runtime.cpp engine/guest/kernel.cpp engine/guest/services.cpp
-  engine/guest/memcard.cpp engine/guest/mod_layer.cpp engine/guest/pad.cpp engine/guest/camera.cpp engine/guest/skip.cpp engine/guest/sound.cpp
+  engine/guest/memcard.cpp engine/guest/mod_layer.cpp engine/guest/pad.cpp engine/guest/camera.cpp engine/guest/skip.cpp engine/guest/words.cpp engine/guest/sound.cpp
   engine/gfx/frontend.cpp engine/gfx/scene.cpp engine/gfx/render_d3d11.cpp engine/media/mpeg2.cpp engine/media/player.cpp "${PK_GENERATED}/vu_programs.cpp")
 target_include_directories(pk_runtime PUBLIC engine/gfx engine/media)
 target_link_libraries(pk_runtime PUBLIC pk_game pk_core d3d11 dxgi d3dcompiler dxguid winmm)
@@ -67,7 +67,9 @@ foreach(program boot_probe service_test video_test drawing_test)
   target_compile_options(${program} PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)
   target_link_options(${program} PRIVATE -static -Wl,--stack,67108864)
 endforeach()
-target_link_libraries(boot_probe PRIVATE pk_ra)
+target_sources(boot_probe PRIVATE engine/app/prompts.cpp engine/ui/canvas.cpp)
+target_include_directories(boot_probe PRIVATE engine/app engine/ui)
+target_link_libraries(boot_probe PRIVATE pk_ra pk_core d2d1 dwrite)
 
 add_executable(guest_math_test tests/guest_math_test.cpp)
 target_include_directories(guest_math_test PRIVATE engine/guest)

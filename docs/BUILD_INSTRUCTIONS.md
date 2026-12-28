@@ -59,7 +59,7 @@ repeatable. `bot:<number>` in place of the buttons is an automatic player. `PK_D
 `PK_ASPECT`, `PK_SCALE` and `PK_BETWEEN` try the picture options, `PK_WATCH` lists the code that uses an address, `PK_STICK` holds the sticks and prints the camera, `PK_FILTER` picks the texture filter, `PK_MODS` names a folder with mods and config, `PK_DUMP` copies textures and sounds, `PK_POKE` and `PK_GO` change a value or move the hero, `PK_TOUR` follows a script such as `tests/playthrough.txt`.
 `PK_END` ends the run after a picture, `PK_CAMERA` and `PK_CAMERA_FROM` use the free camera, `PK_WHERE` and `PK_HUD` print where the hero
 is and when scenes run, `PK_NOTES` prints changes of the game's progress in memory, `PK_JUDGE` judges achievements in a folder, `PK_MARKS`
-prints where a target is marked, `PK_CHECK` lists places where a picture moved back is not the one before, `PK_HURRY` runs scenes ahead.
+prints where a target and buttons are, `PK_BUTTONS` (1 Xbox, 2 keyboard, 3 with the mouse) shows the player's buttons, `PK_WORDS` changes only the texts, `PK_CHECK` lists places where a picture moved back is not the one before, `PK_HURRY` runs scenes ahead.
 
 The programs' icon is made from `assets\processed\launcher\medal.png` when that is there (`tools\scripts\make_icon.ps1`), into `build\pk.ico`.
 

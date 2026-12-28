@@ -10,6 +10,8 @@
 #include "render.h"
 #include "runtime.h"
 #include "scene.h"
+#include "skip.h"
+#include "words.h"
 
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -41,7 +43,8 @@ u16 g_mouse_buttons[3];                         // left, middle, right
 std::string g_prompts = "auto";
 Prompts g_shown_buttons = Prompts::Console;
 bool g_by_pad = false;                          // what the player used last
-bool g_quit = false;const std::map<std::string, u16> kButtons = {
+bool g_quit = false;
+const std::map<std::string, u16> kButtons = {
     {"up", PadUp}, {"down", PadDown}, {"left", PadLeft}, {"right", PadRight}, {"cross", PadCross}, {"square", PadSquare}, {"circle", PadCircle},
     {"triangle", PadTriangle}, {"start", PadStart}, {"select", PadSelect}, {"l1", PadL1}, {"r1", PadR1}, {"l2", PadL2}, {"r2", PadR2}, {"l3", PadL3}, {"r3", PadR3}};
 
@@ -81,6 +84,7 @@ void read_settings() {
     camera_options(limited("camera_speed", 0.1f, 3), g_set.on("camera_invert"));
     g_prompts = g_set.get("button_prompts");
 }
+std::string key_name(const char* button) { const std::string n = SDL_GetScancodeName(g_keys.at(button)); return n == "Return" ? "Enter" : n; }
 // The buttons shown in the game are those of what the player is using, from the next picture on.
 void show_buttons() {
     Prompts p = g_by_pad ? Prompts::Xbox : g_captured ? Prompts::Mouse : Prompts::Keyboard;
@@ -94,6 +98,7 @@ void show_buttons() {
     static Prompts now = Prompts::Console;
     if (p != now) { now = p; printf("buttons: %s\n", p == Prompts::Xbox ? "Xbox controller" : p == Prompts::Keyboard ? "keyboard" : p == Prompts::Mouse ? "keyboard and mouse" : "as on the console"); }
     g_shown_buttons = p;
+    words_use(p != Prompts::Console, p == Prompts::Keyboard || p == Prompts::Mouse ? key_name("start") : "");
     scene_prompt_set((u32)p);
 }
 void using_pad(bool pad) { if (pad != g_by_pad) { g_by_pad = pad; show_buttons(); } }
@@ -181,12 +186,19 @@ void quit() {
     fflush(stdout);
     _Exit(0);
 }
-// Tests: PK_TEST_USE="600:key,900:pad,950:start" acts as if that had just been used, or presses Start, or holds the console's cross ("300:hold=40" fields); PK_PHOTOS="620,920" saves the window (PK_PHOTO_DIR).
+// Tests: PK_TEST_USE="600:key,900:pad,950:start" acts as if that had just been used, or presses Start, or holds the console's cross ("300:hold=40" fields);
+// "esc", "bar" and "click" send the window that key or the left mouse button. PK_PHOTOS="620,920" saves the window (PK_PHOTO_DIR).
+void test_event(char what) {
+    SDL_Event e{};
+    if (what == 'c') { e.type = SDL_EVENT_MOUSE_BUTTON_DOWN; e.button.button = SDL_BUTTON_LEFT; }
+    else { e.type = SDL_EVENT_KEY_DOWN; e.key.key = what == 'e' ? SDLK_ESCAPE : SDLK_SPACE; }
+    SDL_PushEvent(&e);
+}
 void test_aids(u64 pictures) {
     static const char *use = getenv("PK_TEST_USE"), *photos = getenv("PK_PHOTOS"), *folder = getenv("PK_PHOTO_DIR");
     for (const char* p = use; p && *p;) {
         char* e;
-        if (strtoull(p, &e, 10) == pictures && *e == ':') { if (e[1] == 's') g_test_start = pictures + 6; else if (e[1] == 'h') g_test_hold = pictures + (e[5] == '=' ? strtoull(e + 6, nullptr, 10) : 90); else using_pad(e[1] == 'p'); }
+        if (strtoull(p, &e, 10) == pictures && *e == ':') { if (e[1] == 's') g_test_start = pictures + 6; else if (e[1] == 'h') g_test_hold = pictures + (e[5] == '=' ? strtoull(e + 6, nullptr, 10) : 90); else if (strchr("ebc", e[1])) test_event(e[1]); else using_pad(e[1] == 'p'); }
         p = strchr(p, ',');
         if (p) p++;
     }
@@ -199,11 +211,13 @@ void test_aids(u64 pictures) {
 }
 void events(u64 pictures) {
     if (g_quit) quit();
-    test_aids(pictures);    static bool told = false;                       // the launcher waits for the first picture
+    test_aids(pictures);
+    static bool told = false;                       // the launcher waits for the first picture
     if (!told && render_shown() > 0) { told = true; pk::write_status(g_root, {"running", "", ""}); }
     if (g_achievements) g_achievements->frame();
     if (g_judge) g_judge->frame(g_achievements && g_achievements->active());
     prompts_skip_sign(g_shown_buttons);
+    words_vblank();
     // One line every ten seconds: how many of the 599 possible pictures were really drawn.
     static u64 shown = 0;
     if (pictures % 600 == 0) {
@@ -223,7 +237,7 @@ void events(u64 pictures) {
             printf("window: now %dx%d\n", e.window.data1, e.window.data2);
             gfx_submit([w = (u32)e.window.data1, h = (u32)e.window.data2] { render_resize(w, h); }); break;
         case SDL_EVENT_WINDOW_FOCUS_LOST: capture(false); break;
-        case SDL_EVENT_MOUSE_BUTTON_DOWN: if (g_mouse && e.button.button == SDL_BUTTON_LEFT) capture(true); using_pad(false); break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: if (g_mouse && e.button.button == SDL_BUTTON_LEFT) capture(true); if (e.button.button == SDL_BUTTON_LEFT) skip_film_press(); using_pad(false); break;
         case SDL_EVENT_MOUSE_MOTION:
             if (!g_captured) break;
             if (std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) > 2) using_pad(false);
@@ -233,7 +247,9 @@ void events(u64 pictures) {
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (g_pad && SDL_GetGamepadID(g_pad) == e.gbutton.which) using_pad(true); break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION: if (g_pad && SDL_GetGamepadID(g_pad) == e.gaxis.which && std::abs((int)e.gaxis.value) > 12000) using_pad(true); break;
         case SDL_EVENT_KEY_DOWN:
-            using_pad(false);            if (e.key.key == SDLK_ESCAPE) capture(false);
+            using_pad(false);
+            if (e.key.key == SDLK_ESCAPE) capture(false);
+            if (!e.key.repeat && (e.key.key == SDLK_ESCAPE || e.key.key == SDLK_SPACE)) skip_film_press();
             if (!e.key.repeat && (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))) {
                 g_fullscreen = !g_fullscreen;
                 SDL_SetWindowFullscreen(g_window, g_fullscreen);

@@ -17,6 +17,7 @@ user's CHD -> extract_disc.py -> code_survey.py -> recompile.py     -> C++ -> cl
 | `engine/guest/sound.cpp` | Replaces the Ubisoft sound modules: files, samples, voices, streams, mixing to 48 kHz |
 | `engine/guest/camera.cpp` | The free camera; tells when a scene is running |
 | `engine/guest/skip.cpp` | Holding a button to skip scenes, texts and films |
+| `engine/guest/words.cpp` | Names of PlayStation buttons in the game's texts give way to the player's own |
 | `engine/achievements/` | `ra.cpp` and `session.cpp`: RetroAchievements. `here.cpp`: the list and the unlocks of this computer |
 | `engine/guest/voice.h` | The sound chip's decoding and its curve between samples |
 | `engine/guest/overrides.txt` | Original library functions replaced by native ones |

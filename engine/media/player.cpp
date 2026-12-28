@@ -71,7 +71,7 @@ void hle_play_video(Ctx& c) {
     u32 shown = 0, late = 0;
     bool skipped = false;
     scene_hold(true);
-    skip_film(true);
+    skip_film(true, file.find("LOGO") != std::string::npos);     // LOGOS and PKLOGO, the first two
     gfx_finish();
     while (!skipped) {
         const Mpeg2::Picture* p = v.next();

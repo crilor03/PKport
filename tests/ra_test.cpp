@@ -143,6 +143,13 @@ static void rules(const fs::path& root) {
     size_t lines = 0, same = 0;
     for (size_t i = 0; (i = log.find("UA=", i)) != std::string::npos; i++) { lines++; same += log.compare(i, agent.size(), agent) == 0; }
     check(lines > 5 && lines == same && ra::user_agent().starts_with("PK-OutOfTheShadows-PC/") && has(ra::user_agent(), "rcheevos/"), "every request carries the same name of this program");
+    ra::Here h;
+    h.own[1].when = h.site[9003].when = 5;
+    ra::save_here(root, h);
+    ra::add_waiting(root, {"Tester", 9003, 5});
+    const bool any = ra::has_unlocks(root), erased = ra::erase_unlocks(root);
+    check(any && erased && ra::load_here(root).own.empty() && ra::load_here(root).site.empty() && ra::load_waiting(root).empty(), "erasing leaves nothing unlocked here, and nothing on its way to the site");
+    check(ra::load_known(root, seen) && seen.items.size() == 4 && !seen.unlocked() && !seen.items[0].conditions.empty() && ra::load_account(root, a), "the list and the account stay");
     ra::forget_account(root);
     check(!ra::load_account(root, a) && ra::synchronise(root, k, message) == ra::Result::LoginNeeded, "logging out forgets the account");
     check(ra::load_known(root, seen) && seen.user.empty() && !seen.items.empty() && !seen.unlocked() && !seen.items[0].conditions.empty(), "the list stays, without what the account had unlocked");

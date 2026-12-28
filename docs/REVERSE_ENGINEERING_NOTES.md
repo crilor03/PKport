@@ -122,11 +122,15 @@ Zoster beaten), weapon `0xD02DC8`, stars `0xD02D90`, `0xD02E1C` bit 1 end of the
 
 - Names of the script functions are one list in the executable, in the order of the table at `0x335370` (8 bytes each; the number of a
   function is its place in the list). `PAD2_ReadAnalogJoystickMarioMode` is `0x23b870`: the hero's script calls it in every picture
-  while the player has control, and not at all in scenes. That is how this port tells a scene (`camera_scene`).
+  while the player has control, and not at all in scenes. That is how this port tells a scene (`camera_scene`), together with a camera at
+  work or a film of the engine's own figures (`Proc_StartCine`): their list begins at `0x5B0EF0`, next at `+0C`, name at `+20`, first actor at
+  `+00`; an actor has the next one at `+180` and plays while the byte at `+128` is set. These films do not use the usual camera code.
 - The engine measures its own time step. With four fields for each picture, as on a console that cannot keep up, scenes run through in
   a quarter of the pictures and end in the same state (`kernel_hurry`).
-- The hint over things to aim at shows R2 and a second button: texts 162 to 171 of `FIX`, chosen by a script. `]` in the lettering is the
-  stick, for "select" in menus and, after R2, for the right stick; `0xB0` is the same picture once more.
+- The large buttons over the picture are common texts of `FIX` (table at file offset `0x1AB0C`; scripts name them as 20000 + number, node type 28):
+  20167 `[` square, 20168 `#` cross, 20169 `{` circle, 20170 `]` in blue, the right stick, 20171 `=` R2, 20172 `0xB0` in grey, the left stick, 20173 `&` plus.
+  In menus, not in blue, `]` is the stick that selects. Large buttons are 28 wide, "press to go on" 16, in the helper's texts 12 or less.
+- The lesson about targets: object 93 of `WLD1LV1`, from 11 units round (2.27, -1.28, -25.99) once the hero stands there.
 - The figure of an enemy is an object placed from the camera at the start of its scene; its sheet is texture `ab912327ef5064d9`.
 - A character is a mesh that bends (new vertices in each picture) and stiff pieces with matrices of their own. `0x2d7050` starts the
   picture's list; right after it `0x1978e0` copies the matrices of all that was drawn to where the list points (`0x199d90`). The list must

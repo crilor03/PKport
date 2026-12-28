@@ -3,7 +3,7 @@
 Unofficial, for personal use. The game's original program is translated ahead of time into a native 64-bit Windows program,
 with a Direct3D 11 renderer, its own sound, and a launcher. No emulator is used.
 
-**State: release candidate 0.18.** Everything is built and passes the automatic tests, but two things still need a person:
+**State: release candidate 0.19.** Everything is built and passes the automatic tests, but two things still need a person:
 playing the story from start to end, and a first unlock on the RetroAchievements site with a real account. See `VALIDATION.md`.
 
 ## Start
@@ -30,7 +30,8 @@ Windows 10 or 11, 64 bit; a graphics card with Direct3D 11; a processor with SSE
 Click once in the game's window to use the mouse. As on the console, the camera follows the hero by itself and can be turned only while
 looking around. With **SETTINGS, CAMERA, Free camera** the right stick or the mouse turns it at any time. While you lock on a target
 the game has the camera, and the stick or a flick of the mouse changes target; then the free camera comes back.
-On a controller, hold A (X on PlayStation controllers) to skip.
+On a controller, hold A (X on PlayStation controllers) to skip. The first two films, when the game starts, end with one press of that
+button, Space, Esc or the left mouse button.
 The game shows the buttons of what you are using and changes them at once. To end the game, press STOP in the launcher or Alt+F4.
 Controllers work as they are; buttons, keys and mouse buttons can be changed in SETTINGS.
 
@@ -51,7 +52,7 @@ The launcher changes these. They are kept in `config\game.ini`:
 | `camera`, `camera_speed`, `camera_invert` | `original` or `free`; speed and direction of the stick |
 | `button_prompts` | `auto`, `xbox`, `keyboard` or `console` |
 | `videos`, `volume_...`, `stick_dead_zone`, `rumble`, `mouse...`, `key_...`, `pad_...` | Videos, sound, controls |
-| `achievements` | `1`: they unlock while playing, on this computer; also on the site after a login in the launcher |
+| `achievements` | `1`: they unlock while playing, on this computer; also on the site after a login in the launcher. ERASE ALL, on the same page of the launcher, locks them all again |
 | `save_card`, `dump_assets`, `language` | Card in use, copies for making mods, language of the launcher |
 
 ## Known differences from the console

@@ -101,20 +101,20 @@ constexpr Place kPlaces[] = {{"stick", 38, 2, 72, 34}, {"r1", 77, 3, 107, 33}, {
 
 // --- "hold to skip" -----------------------------------------------------------------
 // The signs are drawn once, for each kind of button; the ring is painted into a copy whenever it grows.
-struct Sign { u32 w = 0, h = 0; std::vector<u32> px[2]; } g_signs[4];           // 0: "hold", 1: "skipping"
+struct Sign { u32 w[3]{}, h[3]{}; std::vector<u32> px[3]; } g_signs[4];         // 0: "hold", 1: "skipping", 2: "press"
 constexpr float kSign = 64, kSignScale = 2.5f;              // height, and how much finer it is drawn
 void make_signs(Canvas& c, const PromptNames& n, bool italian) {
-    for (int set = 0; set < 4; set++) for (int busy = 0; busy < 2; busy++) {
+    for (int set = 0; set < 4; set++) for (int kind = 0; kind < 3; kind++) {
         const bool typed = set == (int)Prompts::Keyboard || (set == (int)Prompts::Mouse && !n.mouse.count("cross"));       // a small key is hard to read
         const std::string name = typed ? " " + short_name(n.keys.at("cross")) : "";
-        const std::string words[2] = {italian ? "Tieni premuto" + name + " per saltare" : "Hold" + name + " to skip", italian ? "Salto la scena" : "Skipping"};
-        const float w = kSign + std::max(c.text_width(words[0], 19, true), c.text_width(words[1], 19, true)) + 26;
+        const std::string words[3] = {italian ? "Tieni premuto" + name + " per saltare" : "Hold" + name + " to skip", italian ? "Salto la scena" : "Skipping", italian ? "Premi" + name + " per saltare" : "Press" + name + " to skip"};
+        const float w = kSign + (kind == 2 ? c.text_width(words[2], 19, true) : std::max(c.text_width(words[0], 19, true), c.text_width(words[1], 19, true))) + 26;
         c.scaled((int)(w * kSignScale), (int)(kSign * kSignScale), kSignScale);
         if (!c.begin()) return;
         c.clear();
         c.box({0, 0, w, kSign}, Color{0.02f, 0.03f, 0.06f, 0.78f}, kSign / 2);
         const Rect r = {16, 16, kSign - 32, kSign - 32};
-        if (!busy) {
+        if (kind != 1) {
             if (set == (int)Prompts::Xbox) pad_button(c, r, n.pad.at("cross"));
             else if (auto m = n.mouse.find("cross"); set == (int)Prompts::Mouse && m != n.mouse.end()) mouse(c, r, m->second);
             else if (set != (int)Prompts::Console) key(c, r, n.keys.at("cross"));
@@ -124,10 +124,10 @@ void make_signs(Canvas& c, const PromptNames& n, bool italian) {
                 for (float d : {-s, s}) c.line(x - s, y - d, x + s, y + d, Color{0.55f, 0.66f, 1.0f}, r.w * 0.1f);
             }
         }
-        c.text(words[busy], {kSign - 2, 0, w - kSign, kSign}, 19, kWhite, Align::Left, true, true);
+        c.text(words[kind], {kSign - 2, 0, w - kSign, kSign}, 19, kWhite, Align::Left, true, true);
         c.end();
         Sign& s = g_signs[set];
-        if (!c.pixels(s.w, s.h, s.px[busy])) return;
+        if (!c.pixels(s.w[kind], s.h[kind], s.px[kind])) return;
     }
 }
 // A ring round the button, from `from` on, clockwise; both in turns.
@@ -165,11 +165,14 @@ void prompts_skip_sign(Prompts set) {
     if (light != before) render_dim(light);
     static bool shown = false;
     const Sign& s = g_signs[(int)set & 3];
-    if (alpha <= 0 || s.px[1].empty()) { if (shown) render_corner(0, 0, nullptr, 0, 0); shown = false; return; }
-    std::vector<u32> px = s.px[v.skipping];
+    if (alpha <= 0 || s.px[2].empty()) { if (shown) render_corner(0, 0, nullptr, 0, 0); shown = false; return; }
+    static int kind = 0;                        // while it fades it stays what it was
+    if (on) kind = v.skipping ? 1 : v.quick ? 2 : 0;
+    std::vector<u32> px = s.px[kind];
+    const u32 w = s.w[kind], h = s.h[kind];
     spin += dt;
-    if (v.skipping) ring(px, s.w, s.h, spin * 1.1f, 0.3f); else ring(px, s.w, s.h, 0, v.progress);
-    render_corner(s.w, s.h, px.data(), 0.075f, alpha);
+    if (kind == 1) ring(px, w, h, spin * 1.1f, 0.3f); else if (kind == 0) ring(px, w, h, 0, v.progress);
+    render_corner(w, h, px.data(), 0.075f, alpha);
     shown = true;
 }
 void prompts_make(const std::filesystem::path& art, const PromptNames& n, bool italian, const std::string& test_folder) {

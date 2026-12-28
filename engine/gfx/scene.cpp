@@ -305,18 +305,26 @@ void change_buttons(Frame& f) {
     const u32 set = g_button_set;
     if (!set || g_buttons[set].whole.empty()) return;
     const u64 key = lettering_key(set);
-    // The lettering has the same stick twice. The menus use the first one for "select", and the hint over things to aim
-    // at has it again, after R2, where the right stick is meant: there it becomes the second one.
-    const auto cell = [&](u32 i, float& y) {
+    // The lettering has the same stick twice, and only its colour tells which one is meant. The first picture is the stick
+    // that chooses in the menus; in blue it is the right one. The second, in grey, is always the left one: it drives the
+    // small robot, or lies idle beside the right one, where it would only mislead. Our lettering has the left stick in
+    // the first place and the right one in the second.
+    const auto cell = [&](u32 i) {
         const Vertex* v = &f.vertices[i];
-        const float x = (v[0].s / v[0].q + v[1].s / v[1].q + v[2].s / v[2].q) / 3 * 256, t = (v[0].t / v[0].q + v[1].t / v[1].q + v[2].t / v[2].q) / 3 * 256;
-        y = (v[0].y + v[1].y + v[2].y) / 3;
-        return x > 38 && x < 72 && t > 2 && t < 34 ? 1 : x > 189 && x < 219 && t > 3 && t < 33 ? 2 : 0;
+        const float x = (v[0].s / v[0].q + v[1].s / v[1].q + v[2].s / v[2].q) / 3 * 256, y = (v[0].t / v[0].q + v[1].t / v[1].q + v[2].t / v[2].q) / 3 * 256;
+        return x > 38 && x < 72 && y > 2 && y < 34 ? v[2].color[0] * 3 < v[2].color[1] * 2 ? 3 : 1 : x > 187 && x < 221 && y > 37 && y < 69 ? 2 : 0;
     };
-    float r2 = -1e9f, y;
-    for (auto& s : f.steps) if (s.state.texturing == Texturing::Image && s.state.texture == kLettering) for (u32 i = s.first; i + 2 < s.first + s.count; i += 3) if (cell(i, y) == 2) r2 = y;
-    for (auto& s : f.steps) if (r2 > -1e8f && s.state.texturing == Texturing::Image && s.state.texture == kLettering) for (u32 i = s.first; i + 2 < s.first + s.count; i += 3)
-        if (cell(i, y) == 1 && std::fabs(y - r2) < 30) for (int k = 0; k < 3; k++) { Vertex& v = f.vertices[i + (u32)k]; v.s += 149 / 256.0f * v.q; v.t += 35 / 256.0f * v.q; }
+    const auto each = [&](auto use) { for (auto& s : f.steps) if (s.state.texturing == Texturing::Image && s.state.texture == kLettering) for (u32 i = s.first; i + 2 < s.first + s.count; i += 3) if (const int c = cell(i)) use(&f.vertices[i], c); };
+    bool right = false;
+    each([&](Vertex*, int c) { right |= c == 3; });
+    each([&](Vertex* v, int c) {
+        const float way = c == 3 ? 1.0f : c == 2 ? -1.0f : 0.0f;
+        for (int k = 0; k < 3 && c != 1; k++) {
+            v[k].s += way * 149 / 256 * v[k].q; v[k].t += way * 35 / 256 * v[k].q;
+            v[k].color[0] = v[k].color[1] = v[k].color[2] = 128;
+        }
+        if (c == 2 && right) v[1] = v[2] = v[0];
+    });
     for (auto& s : f.steps) if (s.state.texturing == Texturing::Image && s.state.texture == kLettering) {
         if (!render_has_image(key)) render_add_image(key, 1024, 1024, g_buttons[set].whole.data());
         s.state.texture = key;
@@ -947,7 +955,7 @@ void arrange_flat(float wide) {
 u32 g_saved;                                                // the surface of the picture given last
 std::atomic<float> g_view_wide{1}, g_view_margin{0};
 std::atomic<bool> g_playing{false}, g_asks{false};
-bool only_mentioned(float x0, float x1, float y) { return x1 - x0 < 14.5f && x0 > 110 && y > 310; }
+bool only_mentioned(float x0, float x1, float y) { return (x1 - x0 < 14.5f && x0 > 110 && y > 310) || x1 - x0 > 22; }
 void finish_picture(u32 shown, float wide, float margin, double time) {
     flush();
     static float wide_before = 1, margin_before = 0;
@@ -967,12 +975,15 @@ void finish_picture(u32 shown, float wide, float margin, double time) {
     for (auto& step : f.steps) panel |= step.state.texture == 0xb2cef96d70e83021;
     g_playing = panel;
     // One of the four round buttons on the screen: the game waits for the player. In the helper's texts, which are at the
-    // bottom, right of the helper, and smaller, a button is only mentioned.
+    // bottom, right of the helper, and smaller, a button is only mentioned; and so it is in his lessons, where it is large.
     bool asks = false;
     for (auto& step : f.steps) if (step.state.texturing == Texturing::Image && step.state.texture == kLettering) for (u32 i = step.first; i + 5 < step.first + step.count; i += 6) {
         float s = 0, t = 0, x0 = 1e9f, x1 = -1e9f, y = 0;
         for (u32 k = i; k < i + 6; k++) { const Vertex& v = f.vertices[k]; s += v.s / v.q * 256 / 6; t += v.t / v.q * 256 / 6; y += v.y / 6; x0 = std::min(x0, v.x); x1 = std::max(x1, v.x); }
         asks |= s < 88 && t > 42 && t < 62 && !only_mentioned(x0, x1, y);
+        static const bool tell_sizes = getenv("PK_MARKS");
+        static std::set<std::pair<int, int>> told;
+        if (tell_sizes && s < 88 && t > 42 && t < 62 && told.insert({(int)(x1 - x0), (int)y / 8}).second) printf("round button %.1f wide at %.0f %.0f, picture %llu\n", x1 - x0, x0, y, (unsigned long long)g_frames.load());
     }
     g_asks = asks;
     static const bool tell_marks = getenv("PK_MARKS");      // tests: where the frame round a target is

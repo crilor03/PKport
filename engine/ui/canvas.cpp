@@ -191,6 +191,12 @@ void Canvas::icon(Icon i, float cx, float cy, float s, Color c, float thick) {
         g->BeginFigure(P(-0.38f, -0.1f), D2D1_FIGURE_BEGIN_HOLLOW); g->AddLine(P(-0.38f, -0.42f)); arc(0.38f, -0.42f, 0.38f, true); g->AddLine(P(0.38f, -0.1f)); g->EndFigure(D2D1_FIGURE_END_OPEN);
         break;
     case Icon::Folder: poly({P(-0.85f, -0.6f), P(-0.25f, -0.6f), P(-0.05f, -0.35f), P(0.85f, -0.35f), P(0.85f, 0.65f), P(-0.85f, 0.65f)}, true); break;
+    case Icon::Floppy:                              // the slider above, the label below
+        poly({P(-0.8f, -0.8f), P(0.48f, -0.8f), P(0.8f, -0.48f), P(0.8f, 0.8f), P(-0.8f, 0.8f)}, true);
+        poly({P(-0.42f, -0.8f), P(-0.42f, -0.25f), P(0.36f, -0.25f), P(0.36f, -0.8f)}, false);
+        poly({P(0.12f, -0.62f), P(0.12f, -0.45f)}, false);
+        poly({P(-0.5f, 0.8f), P(-0.5f, 0.15f), P(0.5f, 0.15f), P(0.5f, 0.8f)}, false);
+        break;
     case Icon::Plus: poly({P(-0.6f, 0), P(0.6f, 0)}, false); poly({P(0, -0.6f), P(0, 0.6f)}, false); break;
     }
     g->Close();

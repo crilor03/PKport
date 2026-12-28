@@ -399,6 +399,24 @@ void remove_waiting(const fs::path& root, const std::string& user, uint32_t id) 
     if (std::erase_if(l, [&](auto& w) { return w.user == user && w.id == id; })) save_waiting(root, l);
 }
 
+bool has_unlocks(const fs::path& root) {
+    const Here h = load_here(root);
+    if (!h.own.empty() || !h.site.empty() || !load_waiting(root).empty()) return true;
+    Known k;
+    return load_known(root, k) && std::any_of(k.items.begin(), k.items.end(), [](const Item& i) { return i.unlocked || !i.progress.empty(); });
+}
+bool erase_unlocks(const fs::path& root) {
+    std::error_code e;
+    fs::remove(root / "config/achievements.json", e);
+    fs::remove(waiting_file(root), e);
+    if (Known k; load_known(root, k)) {
+        for (auto& i : k.items) { i.unlocked = false; i.when = 0; i.progress.clear(); i.percent = 0; }
+        save_known(root, k);
+    }
+    write_state(root, {"off", "", 0, 0});
+    return !has_unlocks(root);
+}
+
 void write_state(const fs::path& root, const State& s) {
     Json j = Json::object();
     j.set("state", s.state); j.set("message", s.message); j.set("unlocked", s.unlocked); j.set("total", s.total);

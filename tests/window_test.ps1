@@ -42,26 +42,31 @@ function Different($a, $b) {
     $p = [Drawing.Bitmap]::FromFile("$dir\$a.png"); $q = [Drawing.Bitmap]::FromFile("$dir\$b.png"); $n = 0
     foreach ($place in @(204, 40), @(762, 50)) { for ($y = 660; $y -lt 690; $y += 2) { for ($x = $place[0]; $x -lt $place[0] + $place[1]; $x += 2) { if ([math]::Abs($p.GetPixel($x, $y).G - $q.GetPixel($x, $y).G) -gt 24) { $n++ } } } }
     $p.Dispose(); $q.Dispose(); $n
-}if ($h.Count -eq 4) {
+}
+if ($h.Count -eq 4) {
     $same = (Different 1000 1020) + (Different 1010 1030); $other = Different 1000 1010
     Check "keyboard and controller show different buttons in the menu (difference $other, between two of a kind $same)" ($other -gt 60 -and $same -lt 12)
 } else { Check 'the menu was photographed four times' $false }
 Check 'pictures of the buttons were made' (@(Get-ChildItem "$dir\buttons*.png").Count -eq 3)
 $log = Get-Content "$r\logs\game.log" -Raw
 Check 'the free camera is on when the settings say so' $log.Contains('camera: free')
-# films: half a second of the button does nothing, a second and a half skips
+# the two films at the start: one press of any of the four ends one, and a button that stays down does not end the next
 $ini = "$r\config\game.ini"
 [IO.File]::WriteAllText($ini, ([IO.File]::ReadAllText($ini) -replace 'videos = 0', 'videos = 1'), $u)
-$env:PK_TEST_USE = '100:key,130:hold=30,220:hold=90,420:hold=90'; $env:PK_PHOTOS = '250,600'; $env:PK_PHOTO_DIR = $dir -replace '\\', '/'
-$p = Start-Process build\dev\pk_game_dev.exe -ArgumentList "`"$r`"" -PassThru
-$null = $p.Handle
-foreach ($k in 'PK_TEST_USE', 'PK_PHOTOS', 'PK_PHOTO_DIR') { Remove-Item "Env:$k" }
-$end = (Get-Date).AddSeconds(30)
-while (-not (Test-Path "$dir\600.png") -and (Get-Date) -lt $end -and -not $p.HasExited) { Start-Sleep -Milliseconds 200 }
-[void]$p.CloseMainWindow()
-if (-not $p.WaitForExit(8000)) { $p.Kill() }
-$films = @([regex]::Matches((Get-Content "$r\logs\game.log" -Raw), "video: '\\VIDEOS\\(\w+)\.PSS' track \d+, (\d+) pictures[^\n]*stopped by the player"))
-Check "a film is skipped by holding the button, not by a short press ($(@($films | ForEach-Object { "$($_.Groups[1].Value) after $($_.Groups[2].Value) pictures" }) -join ', '))" ($films.Count -eq 2 -and [int]$films[0].Groups[2].Value -gt 100)
+$ends = @(foreach ($way in @('60:pad,100:hold=150,330:esc', '60:key,100:bar,200:click,215:esc')) {
+    $env:PK_TEST_USE = $way; $env:PK_PHOTOS = '90,400'; $env:PK_PHOTO_DIR = $dir -replace '\\', '/'
+    Remove-Item "$dir\90.png", "$dir\400.png" -Confirm:$false -ErrorAction SilentlyContinue
+    $p = Start-Process build\dev\pk_game_dev.exe -ArgumentList "`"$r`"" -PassThru
+    $null = $p.Handle
+    foreach ($k in 'PK_TEST_USE', 'PK_PHOTOS', 'PK_PHOTO_DIR') { Remove-Item "Env:$k" }
+    $end = (Get-Date).AddSeconds(30)
+    while (-not (Test-Path "$dir\400.png") -and (Get-Date) -lt $end -and -not $p.HasExited) { Start-Sleep -Milliseconds 200 }
+    [void]$p.CloseMainWindow()
+    if (-not $p.WaitForExit(8000)) { $p.Kill() }
+    (@([regex]::Matches((Get-Content "$r\logs\game.log" -Raw), "video: '\\VIDEOS\\(\w+)\.PSS' track \d+, (\d+) pictures[^\n]*stopped by the player") | ForEach-Object { [int]$_.Groups[2].Value }) -join ' ')
+})
+$a = @($ends[0] -split ' '); $b = @($ends[1] -split ' ')
+Check "the films at the start end with one press: controller, Esc; Space, left button (after $($ends -join '; ') pictures)" ($a.Count -eq 2 -and [int]$a[0] -lt 70 -and [int]$a[1] -gt 90 -and $b.Count -eq 2 -and [int]$b[0] -lt 70 -and [int]$b[1] -lt 70)
 Remove-Item "$r\assets\extracted\disc\game.bin" -Confirm:$false -ErrorAction SilentlyContinue      # a link made by this test
 "$script:checks checks, $script:bad failures; pictures in $dir"
 exit $script:bad

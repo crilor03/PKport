@@ -66,30 +66,29 @@ void App::bar() {
     const float big = 72 + 6 * ui.ease("logo", ui.hovered("nav:home") ? 1.0f : 0.0f);
     if (!c.picture("medal", {76 - big / 2, 39 - big / 2, big, big})) c.title("PK", 76, 22, 36, Color{1, 0.6f, 0.1f}, Align::Center);
     ui.said += "PK\n";
-    split(150);
-    const char* mods_word = "MODS";
-    const Color b = entry("nav:mods", {164, 0, 196, 78}, Page::Mods);
-    head(mods_word, 180, 29, 22, b);
-    c.icon(Icon::Puzzle, 324, 40, 34, b, 2.4f);
-    split(374);
-    const float saves_w = italian ? 226.0f : 150.0f;
-    const Color s = entry("nav:saves", {388, 0, saves_w, 78}, Page::Saves);
-    head(tr("SAVES", "SALVATAGGI"), 388 + saves_w / 2, 29, 22, s, Align::Center, saves_w - 16);
-    split(402 + saves_w);
-    const Color g = entry("nav:achievements", {416 + saves_w, 0, 86, 78}, Page::Achievements);
-    c.icon(Icon::Trophy, 459 + saves_w, 40, 36, g, 2.4f);
+    // a word and its icon, one place after the other
+    float x = 150;
+    auto named = [&](const char* id, const char* word, Icon icon, Page p) {
+        split(x);
+        const float tw = c.title(word, 0, -100, 22, Color{0, 0, 0, 0}), wide = 16 + tw + 12 + 36 + 14;
+        const Color ink = entry(id, {x + 14, 0, wide, 78}, p);
+        head(word, x + 30, 29, 22, ink);
+        c.icon(icon, x + 30 + tw + 12 + 18, 40, 34, ink, 2.4f);
+        x += wide + 28;
+    };
+    named("nav:mods", "MODS", Icon::Puzzle, Page::Mods);
+    named("nav:saves", tr("SAVES", "SALVATAGGI"), Icon::Floppy, Page::Saves);
+    named("nav:achievements", tr("ACHIEVEMENTS", "OBIETTIVI"), Icon::Trophy, Page::Achievements);
     const Color q = entry("nav:settings", {w - 106, 0, 86, 78}, Page::Settings);
     c.icon(Icon::Gear, w - 63, 40, 38, q, 2.4f);
-    // what an icon means
-    for (auto& [id, x, word] : {std::tuple{"nav:achievements", 459 + saves_w, tr("Achievements", "Obiettivi")}, std::tuple{"nav:settings", w - 80, tr("Settings", "Impostazioni")}}) {
-        const float k = ui.ease(std::string(id) + "#tip", ui.hovered(id) ? 1.0f : 0.0f);
-        if (k <= 0) continue;
-        c.box({x - 60, 84, 120, 28}, deep.fade(0.95f * k), 8);
-        c.frame({x - 60, 84, 120, 28}, edge.fade(k), 1, 8);
-        c.text(word, {x - 60, 84, 120, 28}, 14, white.fade(k), Align::Center, false, true);
+    // what the icon without a word means
+    if (const float k = ui.ease("nav:settings#tip", ui.hovered("nav:settings") ? 1.0f : 0.0f); k > 0) {
+        const Rect tip = {w - 140, 84, 120, 28};
+        c.box(tip, deep.fade(0.95f * k), 8);
+        c.frame(tip, edge.fade(k), 1, 8);
+        c.text(tr("Settings", "Impostazioni"), tip, 14, white.fade(k), Align::Center, false, true);
     }
 }
-
 // --- PLAY -----------------------------------------------------------------------------------------
 void App::play_corner() {
     Canvas& c = ui.c;
@@ -577,6 +576,15 @@ void App::setting_rows(Rect r) {
         pick("language", tr("Language of the launcher", "Lingua del launcher"), tr("The game has its own language menu", "Il gioco ha il suo menu delle lingue"), {{"auto", tr("As Windows", "Come Windows")}, {"en", "English"}, {"it", "Italiano"}});
         choose_language();
         flag("achievements", tr("Achievements", "Obiettivi"), tr("They unlock while you play. No account needed", "Si sbloccano mentre giochi. Non serve un account"));
+        {
+            const int n = known.items.empty() ? own.unlocked() : known.unlocked();
+            bool some = !here.own.empty() || !here.site.empty();
+            for (auto& i : known.items) some |= i.unlocked || !i.progress.empty();
+            const std::string have = running() ? tr("Close the game first", "Prima chiudi il gioco") : n == 1 ? tr("1 unlocked", "1 sbloccato") : std::to_string(n) + tr(" unlocked", " sbloccati");
+            label(tr("Achievement data", "Dati degli obiettivi"), have.c_str());
+            if (ui.button(pre + "erase", {cx, y, 220, 40}, tr("ERASE ALL", "CANCELLA TUTTO"), !running() && some, red)) ask_erase();
+            y += row;
+        }
         flag("dump_assets", tr("Copy textures and sounds", "Copia texture e suoni"), tr("For making mods: while playing, they go to cache/dump", "Per creare mod: mentre giochi vanno in cache/dump"));
         y += 10;
         body(std::string("PK Port ") + pk::kEngineVersion + tr(", unofficial. It runs the original game's code, translated for Windows, with your own copy of the data.", ", non ufficiale. Esegue il codice originale del gioco, tradotto per Windows, con la tua copia dei dati."), {x, y, w, 0}, 14.5f, soft);

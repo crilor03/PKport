@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.19 - 2026-12-28
+
+- The lesson about targets, in the first level, showed the left stick for changing target. The game draws two sticks there, told apart
+  only by colour: the blue one is the right stick, the grey one is the left stick at rest. The port had them the wrong way round. It now
+  shows the player's own button and the right stick (or the mouse, or I J K L) alone. The left stick is shown where it is meant: driving REX.
+- The helper's texts name "R2 button", "right analog stick" and "Start button" in words, in all five languages. With a keyboard, a mouse or
+  an Xbox controller, the player's own button stands there instead. With a PlayStation controller the words are as they were.
+- The great scenes made of the game's own figures, such as Zondag's and Zoster's, could not be skipped: they bring their own camera, by
+  which the port recognised scenes. They can be now, and so can the helper's lessons while a large button is shown.
+- The sign "Hold to skip", with its ring, appears by itself at the start of every scene and film, not only after a button was pressed.
+- The first two films, when the game starts, end with one press: A or X on the controller, Space, Esc or the left mouse button.
+- Launcher: ACHIEVEMENTS in words beside its trophy, a floppy disk beside SAVES.
+- Launcher, SETTINGS, GENERAL: ERASE ALL locks every achievement again, after a question.
+
 ## 0.18 - 2026-12-28
 
 - The launcher shows the 35 achievements of RetroAchievements without an account: names, points and pictures come from the site's page

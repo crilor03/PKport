@@ -70,6 +70,21 @@ void App::synchronised() {
     }
     transcript += ra_note + "\n";
 }
+// Everything goes back to locked. It cannot be undone, so it is asked for once more.
+void App::ask_erase() {
+    std::string text = tr("Every achievement goes back to locked, and its date and progress are lost. This cannot be undone. The list, its pictures and your saved games stay.\n\nA saved game that has earned some of them unlocks those again when you load it. For a clean beginning, start a new game.",
+                          "Tutti gli obiettivi tornano bloccati, e date e progressi vanno persi. Non si può annullare. L'elenco, le immagini e i tuoi salvataggi restano.\n\nUna partita salvata che ne ha già ottenuti li sblocca di nuovo appena la carichi. Per ripartire da zero, inizia una nuova partita.");
+    if (account_known) text += tr("\n\nYour RetroAchievements profile is not touched: what is unlocked there comes back here with the next refresh.", "\n\nIl tuo profilo RetroAchievements non viene toccato: ciò che è sbloccato lì torna qui al prossimo aggiornamento.");
+    ask({tr("Erase all achievement data?", "Cancellare tutti i dati degli obiettivi?"), text,
+         {{tr("Erase", "Cancella"), [this] {
+               if (running()) return;
+               if (sync) sync->stop = true;
+               sync_new = false;
+               const bool ok = pk::ra::erase_unlocks(root);
+               read_achievements();
+               tell(ok ? tr("All achievements are locked again.", "Tutti gli obiettivi sono di nuovo bloccati.") : tr("The achievement data could not be erased.", "Non è stato possibile cancellare i dati degli obiettivi."), !ok);
+           }, red}, {tr("Cancel", "Annulla"), [] {}, blue}}});
+}
 void App::log_in() {
     if (ra_user.empty() || ra_password.empty()) return;
     auto secret = std::make_shared<std::string>(ra_password);

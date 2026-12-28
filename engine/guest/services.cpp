@@ -1,4 +1,5 @@
 // Native replacements for the device services the game reaches through RPC.
+#include "camera.h"
 #include "frontend.h"
 #include "mod_layer.h"
 #include "render.h"
@@ -14,6 +15,8 @@
 #include <vector>
 
 static bool g_flat_map = true;                   // menu and credits are composed for a 4:3 screen
+static bool g_menu = true;
+bool services_in_menu() { return g_menu; }
 static void (*g_on_text)(const std::string&);
 void services_on_text(void (*fn)(const std::string&)) { g_on_text = fn; }
 namespace {
@@ -285,7 +288,8 @@ void hle_printf(Ctx& c) {
     if (size_t at = o.find("load area : GAMEBIN\\"); at != std::string::npos && !o.ends_with("fix\n") && !o.ends_with("fix")) {
         std::string map = o.substr(o.find_last_of('\\') + 1);
         for (char& ch : map) ch = (char)toupper((u8)ch);
-        g_flat_map = map.starts_with("MAP1") || map.starts_with("CREDITS");
+        g_menu = map.starts_with("MAP1");
+        g_flat_map = g_menu || map.starts_with("CREDITS");
     }
     if (g_on_text) g_on_text(o);
     printf("game: %s%s", o.c_str(), o.empty() || o.back() != '\n' ? "\n" : "");
@@ -304,7 +308,8 @@ void hle_libc_printf(Ctx& c) {
         c = keep;
     }
     hle_printf(c);
-}void hle_list_ready(Ctx&) { gfx_list_ready(); }
+}
+void hle_list_ready(Ctx&) { camera_picture(); gfx_list_ready(); }
 void hle_rpc_bind(Ctx& c) {
     wr<u32>(arg(c, 0) + 36, arg(c, 1));         // the server field doubles as our service id
     ret(c, 0);

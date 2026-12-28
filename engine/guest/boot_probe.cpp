@@ -1,8 +1,11 @@
 // Runs the original program from its entry point until a missing service or the
 // time limit stops it. Buttons can be pressed on schedule to get past screens.
 #include "camera.h"
+#include "core.h"
+#include "prompts.h"
 #include "ra.h"
 #include "skip.h"
+#include "words.h"
 #include "frontend.h"
 #include "mod_layer.h"
 #include "render.h"
@@ -312,6 +315,21 @@ int main(int argc, char** argv) {
         scene_prompts(1, places, std::move(px));
         scene_prompt_set(1);
     }
+    if (const char* b = getenv("PK_BUTTONS")) {             // 1 Xbox, 2 keyboard, 3 keyboard and mouse: the pictures the game shows, with the standard keys
+        pk::Settings standard;
+        standard.reset();
+        PromptNames names;
+        for (auto& i : pk::Settings::all()) {
+            const std::string k = i.key, v = standard.get(k);
+            if (k.starts_with("key_")) names.keys[k.substr(4)] = v;
+            else if (k.starts_with("pad_")) names.pad[k.substr(4)] = v;
+        }
+        names.mouse[standard.get("mouse_left")] = 0; names.mouse[standard.get("mouse_middle")] = 1; names.mouse[standard.get("mouse_right")] = 2;
+        prompts_make("assets/processed/launcher", names, false, "");
+        scene_prompt_set((u32)atoi(b));
+        words_use(true, *b == '1' ? "" : "Enter");
+    }
+    if (const char* w = getenv("PK_WORDS")) words_use(true, w);       // the texts with pictures of buttons; the name of the key that is Start
     if (getenv("PK_CAMERA") && !getenv("PK_CAMERA_FROM")) camera_enable(true);
     if (const char* o = getenv("PK_ORBIT")) sscanf(o, "%llu:%llu:%f", &g_orbit.at, &g_orbit.n, &g_orbit.step);
     if (const char* w = getenv("PK_WATCH")) { unsigned long long at = 0; sscanf(w, "%llu:%x", &at, &g_watch.addr); g_watch.at = at; }
@@ -339,6 +357,7 @@ int main(int argc, char** argv) {
     options.rate = between.empty() ? 60.0f : 120.0f;
     if (!shots.empty() && !render_open(nullptr, 0, 0, options)) return 1;
     kernel_on_vblank([](u64 n) {
+        words_vblank();
         if (!traces.empty() && n == traces[0]) scene_trace("temp/trace.txt");
         if (!traces.empty() && n == traces[0] + (traces.size() > 1 ? traces[1] : 4)) scene_trace(nullptr);
         static u64 shown = 0;
@@ -377,7 +396,15 @@ int main(int argc, char** argv) {
         }
         static const bool tell_hud = getenv("PK_HUD");
         static bool hud = false, scene = false; 
-        if (tell_hud && scene != (camera_scene() && !scene_asks())) { scene = !scene; PadState s; pad_read(s); printf("scene %s at %llu, hud %d, buttons %x\n", scene ? "begins" : "ends", (unsigned long long)n, scene_playing(), s.buttons); }
+        if (tell_hud && scene != skip_scene()) { scene = !scene; PadState s; pad_read(s); printf("scene %s at %llu, hud %d, buttons %x\n", scene ? "begins" : "ends", (unsigned long long)n, scene_playing(), s.buttons); }
+        if (tell_hud) {                                     // the world goes on, nobody listens to the player, and it was not taken for a scene
+            static u64 since = 0;
+            u64 moved, heard, drawn;
+            camera_ages(moved, heard, drawn);
+            const bool odd = heard > 12 && drawn < 12 && !skip_scene() && !scene_asks();
+            if (odd && !since) since = n;
+            if (!odd && since) { if (n - since > 60) printf("nobody listens from %llu to %llu, map %s, camera moved %llu ago, hud %d\n", (unsigned long long)since, (unsigned long long)n, g_map.c_str(), (unsigned long long)moved, scene_playing()); since = 0; }
+        }
         if (tell_hud && hud != scene_playing()) { hud = !hud; printf("hud %s at %llu, picture %llu\n", hud ? "on" : "off", (unsigned long long)n, (unsigned long long)scene_shown()); }
         static const u64 camera_from = getenv("PK_CAMERA_FROM") ? strtoull(getenv("PK_CAMERA_FROM"), nullptr, 0) : 0;     // switches it on there
         if (camera_from && n == camera_from) camera_enable(true);

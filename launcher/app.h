@@ -125,7 +125,7 @@ private:
     struct Sync { std::atomic<int> stage{0}; std::atomic<bool> stop{false}; pk::ra::Result result{}; pk::ra::Known known; std::string message; };     // 1: list here, 2: pictures too
     std::shared_ptr<Sync> sync;
     void read_achievements(), synchronise(), synchronised(), log_in();
-    void login_form(Rect r), achievement_row(Rect r, const pk::ra::Item& i), read_here(), get_pictures();
+    void login_form(Rect r), achievement_row(Rect r, const pk::ra::Item& i), read_here(), get_pictures(), ask_erase();
     // pictures from the player's disc
     struct Art { std::atomic<int> done{0}, made{0}; std::atomic<bool> finished{false}; };
     std::shared_ptr<Art> art;

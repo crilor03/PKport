@@ -22,7 +22,7 @@ std::atomic<bool> g_on{false};
 std::atomic<float> g_turn{0}, g_tilt{0};        // asked for by the player and not yet carried out
 bool g_steering = false, g_stick_used = false;  // the player has the camera; and is moving the left stick
 float g_stick;                                  // where it points: 0 forward, clockwise
-u64 g_heard, g_moved;                           // when anybody last did, and when a camera was last at work
+u64 g_heard, g_moved, g_drawn;                  // when anybody last did, when a camera was last at work, and when the world was drawn
 u32 g_deaf = 99;                                // pictures since the hero last listened to the stick
 float g_yaw, g_pitch = kStart, g_far = kDistance, g_share;  // g_share: 0 the game's place, 1 the player's
 bool g_ready, g_invert;
@@ -89,7 +89,21 @@ void hle_camera_reads(Ctx& c) {
     if (c.r[4].uw[0] == HERO_OBJECT) g_deaf = 0;
 }
 // Nobody the player could move listens, while the world goes on: a scene.
-bool camera_scene() { const u64 now = kernel_vblanks(); return now - g_moved < 12 && now - g_heard > 12; }
+// The great scenes (an enemy's entrance, the end of a fight) are films made of the engine's own figures. They bring their
+// own camera, so the usual one rests meanwhile; but the engine keeps a list of them, each with its actors (next at +180,
+// one that plays has +128 set).
+static bool cinema() {
+    const auto good = [](u32 a) { return a >= 0x100000 && a < RAM_SIZE - 0x200 && !(a & 3); };
+    u32 seen = 0;
+    for (u32 film = rd<u32>(0x5b0ef0); good(film) && seen < 500; film = rd<u32>(film + 12), seen++)
+        for (u32 actor = rd<u32>(film); good(actor) && seen < 500; actor = rd<u32>(actor + 0x180), seen++) if (rd<u8>(actor + 0x128)) return true;
+    return false;
+}
+void camera_picture() { g_drawn = kernel_vblanks(); }
+bool camera_scene() {
+    const u64 now = kernel_vblanks();
+    return now - g_heard > 12 && (now - g_moved < 12 || (now - g_drawn < 12 && cinema()));
+}
 void hle_camera_move(Ctx& c) {                  // (camera): place at +20, wanted move at +ac, point looked at at +a0
     const u32 s = c.r[4].uw[0], record = rd<u32>(s + 12);
     const u32 matrix = rd<u32>(HERO_OBJECT + 0x20);         // side, front, top and place of the hero
@@ -143,3 +157,4 @@ void hle_camera_move(Ctx& c) {                  // (camera): place at +20, wante
     static u32 n = 0;
     if (log && n++ % 15 == 0) printf("camera: mine %.1f %.1f far %.2f, theirs %.1f; hero faces %.1f at %.2f %.2f\n", g_yaw * 57.3f, g_pitch * 57.3f, g_far, their_yaw * 57.3f, (behind - kPi) * 57.3f, hero.x, hero.y);
 }
+void camera_ages(u64& moved, u64& heard, u64& drawn) { const u64 now = kernel_vblanks(); moved = now - g_moved; heard = now - g_heard; drawn = now - g_drawn; }

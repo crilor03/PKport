@@ -65,15 +65,17 @@ $p2 = Start-Launcher $launcher $s 'saves' $with
 
 # --- settings, achievements, first page, other sizes and Italian
 $g = New-Root 'settings' -Data
+[IO.File]::WriteAllText("$g\config\achievements.json", '{"own":[{"id":1,"when":1790000000,"progress":"","percent":0},{"id":2,"when":1790000100,"progress":"","percent":0}],"site":[]}', $u)
 $p3 = Start-Launcher $launcher $g 'settings' @(
     'see DID YOU KNOW?', 'click fact>', "shot $dir/home.png",
-    'click nav:achievements', 'see Out of the Observatory', "shot $dir/achievements.png", 'click ra:connect', 'see LOG IN', 'blocked ra:login', 'click ra:back', 'see 0 of 33',
+    'click nav:achievements', 'see Out of the Observatory', "shot $dir/achievements.png", 'click ra:connect', 'see LOG IN', 'blocked ra:login', 'click ra:back', 'see 2 of 33',
     'click nav:settings', 'blocked settings:apply', 'click set0:fullscreen>', 'see Full screen, borderless', 'blocked set0:size>', 'click set0:frame_rate>', 'click set0:vsync', "shot $dir/settings.png", 'click set0:button_prompts>', 'see Xbox controller', "shot $dir/settings2.png",
     'click nav:home', 'see Keep the changes?', 'click dialog2', 'see SETTINGS', 'quit no', 'click dialog2', 'click settings:apply', 'see Settings saved.',
     'click tab:1', 'click set1:texture_filter>', 'click set1:tv_softness', "shot $dir/graphics.png", 'click tab:7', 'click set7:camera', 'click set7:camera_invert', "shot $dir/camera.png", 'click tab:2', 'at set2:volume_music 0.5', 'see 50%', 'click set2:audio_device>', "shot $dir/sound.png",
     'click tab:3', 'click set3:key_cross', "shot $dir/press.png", 'key F', 'see changed places', "shot $dir/keys.png", 'click set3:key_l1', 'key Escape', 'click tab:4', 'click set4:mouse_invert', 'see Fire, action', 'see Look around', 'click set4:mouse_right>', "shot $dir/mouse.png", 'click tab:5', 'see 15%', 'click set5:pad_cross', 'pad b', 'click set5:rumble', "shot $dir/controller.png",
     'click settings:apply', 'click set5:rumble', 'click settings:cancel', 'blocked settings:cancel',
-    'click tab:6', 'click set6:language>', 'see IMPOSTAZIONI', 'click settings:apply', "shot $dir/generale.png",
+    'click tab:6', 'see 2 unlocked', 'click set6:erase', 'see Erase all achievement data?', "shot $dir/erase.png", 'click dialog1', 'see 2 unlocked', 'click set6:erase', 'click dialog0', 'see All achievements are locked again.', 'see 0 unlocked', 'blocked set6:erase',
+    'click set6:language>', 'see IMPOSTAZIONI', 'click settings:apply', "shot $dir/generale.png",
     'click nav:home', 'see LO SAPEVI?', 'see GIOCA', "shot $dir/home_it.png", 'click nav:saves', 'see SALVATAGGI', "shot $dir/saves_it.png", 'click nav:mods', 'see ANCORA NESSUN MOD',
     'size 1920 1200', "shot $dir/big.png", 'size 2560 1080', 'click nav:home', "shot $dir/wide.png", 'size 800 600', 'click nav:settings', "shot $dir/small.png", 'size 1280 720',
     'click nav:home', 'key Down', 'key Right', "shot $dir/by_keys.png", 'quit yes')
@@ -115,6 +117,7 @@ foreach ($name in 'mods', 'saves', 'settings', 'alone', 'ends', 'install') {
 $list = (Get-Content "$m\config\mods.json" -Raw | ConvertFrom-Json).mods
 Check 'order, switches and options of the mods are kept' ((($list | ForEach-Object { $_.id }) -join ',') -eq 'blue-ring,big-pack' -and $list[0].enabled -and $list[1].enabled -and $list[0].options.tone -eq 'dark' -and -not (Test-Path "$m\mods\add-on"))
 $ini = Get-Content "$g\config\game.ini" -Raw
+Check 'the achievements were erased, after asking' (-not (Test-Path "$g\config\achievements.json"))
 Check 'settings are written' (@('fullscreen = 1', 'frame_rate = 60', 'vsync = 0', 'texture_filter = sharp', 'tv_softness = 1', 'button_prompts = xbox', 'camera = free', 'camera_invert = 1', 'volume_music = 0.5', 'key_cross = F', 'key_square = Space', 'pad_cross = b', 'pad_circle = a', 'rumble = 0', 'mouse_invert = 1', 'mouse_right = circle', 'language = it') | Where-Object { $ini -notmatch "(?m)^$([regex]::Escape($_))\s*$" }).Count.Equals(0)
 if ($Sample) { Check 'the deleted card has a backup and the first one is still there' ((Test-Path "$s\saves\backups\memcard2\*\BASLUS-20478pksave") -and (Test-Path "$s\saves\memcard1\BASLUS-20478pksave")) }
 $same = (Get-FileHash "$i\assets\extracted\disc\game.bin").Hash -eq (Get-FileHash assets\extracted\disc\game.bin).Hash
