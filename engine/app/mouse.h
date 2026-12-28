@@ -12,12 +12,26 @@ public:
     void forget() { x = y = 0; }
     // degrees still to turn become positions of the stick for this picture
     void pay(u8& rx, u8& ry) { rx = coin(x); ry = coin(y); }
+    // While a target is held (R2) the game takes a push of the right stick for "the next one": a flick of the mouse
+    // becomes one push, and the stick rests before the next.
+    void flick(u8& rx, u8& ry) {
+        rx = ry = 128;
+        if (push > 0) { push--; rx = push_x; ry = push_y; forget(); return; }
+        if (rest > 0) { rest--; forget(); return; }
+        if (std::max(std::fabs(x), std::fabs(y)) < 4) { x *= 0.9f; y *= 0.9f; return; }
+        const bool sideways = std::fabs(x) >= std::fabs(y);
+        push_x = !sideways ? 128 : x > 0 ? 255 : 0; push_y = sideways ? 128 : y > 0 ? 255 : 0;
+        push = 6; rest = 12;
+        flick(rx, ry);
+    }
     static float turned(u8 stick) {                 // what a position of the stick does in one picture
         const int d = std::abs((int)stick - 128);
         return (stick < 128 ? -1.0f : 1.0f) * (d >= 125 ? 2.6f : d >= 108 ? 1.5f : d >= 84 ? 0.5f : d >= 64 ? 0.1f : 0.0f);
     }
 private:
     float x = 0, y = 0;
+    int push = 0, rest = 0;
+    u8 push_x = 128, push_y = 128;
     static u8 coin(float& left) {
         left = std::clamp(left, -20.0f, 20.0f);     // a jerk does not go on turning for long
         const float a = std::fabs(left);

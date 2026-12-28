@@ -147,7 +147,7 @@ float4 emain(S i) : SV_Target {
 float4 spmain(S i) : SV_Target {         // premul: share of the line below, at the distance pad.x, down to pad.y
     float3 c = tex.Sample(smp, i.uv).rgb;
     if (premul > 0) c = lerp(c, tex.Sample(smp, float2(i.uv.x, min(i.uv.y + pad.x, pad.y))).rgb, premul);
-    return float4(c, 1);
+    return float4(c * constant_factor, 1);
 }
 float4 opmain(S i) : SV_Target { return tex.Sample(smp, i.uv) * premul; }
 )";
@@ -299,34 +299,44 @@ void make_back() {
         check(dev->CreateRenderTargetView(t.p, nullptr, back.put()), "window view");
 }
 std::atomic<u64> g_presented{0};
+std::atomic<float> g_light{1};
 double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 // --- a card over the picture ----------------------------------------------------
 struct Overlay { Com<ID3D11ShaderResourceView> view; float w = 0, h = 0; double start = 0, length = 0; } g_card;    // under g_gpu
+struct Corner { Com<ID3D11ShaderResourceView> view; float w = 0, h = 0, height = 0, alpha = 0; } g_corner;                   // under g_gpu
 Com<ID3D11BlendState> g_card_blend;
 std::string g_photograph;
+void draw_over(ID3D11ShaderResourceView* view, float x, float y, float w, float h, float alpha) {
+    if (!g_card_blend) {
+        D3D11_BLEND_DESC b{};
+        b.RenderTarget[0] = {TRUE, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, 15};
+        dev->CreateBlendState(&b, g_card_blend.put());
+    }
+    D3D11_VIEWPORT vp{std::round(x), std::round(y), w, h, 0, 1};
+    ctx->RSSetViewports(1, &vp);
+    Constants c{};
+    c.uv[0] = c.uv[1] = 1;
+    c.premultiply = alpha;
+    set_constants(c);
+    ctx->PSSetShader(overlay_ps.p, nullptr, 0);
+    ctx->PSSetShaderResources(0, 1, &view);
+    ctx->OMSetBlendState(g_card_blend.p, nullptr, ~0u);
+    ctx->Draw(4, 0);
+}
+void draw_corner() {
+    if (!g_corner.view || g_corner.alpha <= 0) return;
+    const float h = std::round((float)g_win_h * g_corner.height), w = h * g_corner.w / g_corner.h, gap = h * 0.45f;
+    draw_over(g_corner.view.p, (float)g_win_w - w - gap, gap + (g_card.view ? g_card.h * 1.2f : 0), w, h, g_corner.alpha);     // under a card that is there
+}
 void draw_card() {
     if (!g_card.view) return;
     const double t = seconds() - g_card.start, left = g_card.length - t;
     if (left <= 0) { g_card = {}; return; }
     auto ease = [](double v) { v = std::clamp(v, 0.0, 1.0); return (float)(1 - (1 - v) * (1 - v) * (1 - v)); };
     const float in = std::min(ease(t / 0.45), ease(left / 0.4)), gap = g_card.h * 0.2f;
-    if (!g_card_blend) {
-        D3D11_BLEND_DESC b{};
-        b.RenderTarget[0] = {TRUE, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, 15};
-        dev->CreateBlendState(&b, g_card_blend.put());
-    }
     // upper right: the game's own signs are at the bottom
-    D3D11_VIEWPORT vp{std::round((float)g_win_w - (g_card.w + gap) * in), std::round(gap), g_card.w, g_card.h, 0, 1};
-    ctx->RSSetViewports(1, &vp);
-    Constants c{};
-    c.uv[0] = c.uv[1] = 1;
-    c.premultiply = std::min(1.0f, in * 1.2f);
-    set_constants(c);
-    ctx->PSSetShader(overlay_ps.p, nullptr, 0);
-    ctx->PSSetShaderResources(0, 1, &g_card.view.p);
-    ctx->OMSetBlendState(g_card_blend.p, nullptr, ~0u);
-    ctx->Draw(4, 0);
+    draw_over(g_card.view.p, (float)g_win_w - (g_card.w + gap) * in, gap, g_card.w, g_card.h, std::min(1.0f, in * 1.2f));
 }
 bool write_png(const char* path, u32 w, u32 h, const std::vector<u8>& rgb);
 void photograph() {
@@ -360,6 +370,7 @@ void show(ID3D11ShaderResourceView* view, float u, float v, float line, float wi
     ctx->RSSetScissorRects(1, &all);
     Constants c{};
     c.uv[0] = u; c.uv[1] = v;
+    c.constant_factor = g_light;
     if (g_options.blend_lines) { c.premultiply = 0.5f; c.pad[0] = line; c.pad[1] = v; }
     set_constants(c);
     ctx->IASetInputLayout(nullptr);
@@ -374,6 +385,7 @@ void show(ID3D11ShaderResourceView* view, float u, float v, float line, float wi
     ctx->OMSetBlendState(nullptr, nullptr, ~0u);
     ctx->OMSetDepthStencilState(nullptr, 0);
     ctx->Draw(4, 0);
+    draw_corner();
     draw_card();
     if (!g_photograph.empty()) photograph();
     ctx->PSSetShaderResources(0, 1, none);
@@ -647,6 +659,14 @@ void render_overlay(u32 w, u32 h, const u32* rgba, float length) {
     o.start = seconds();
     g_card = std::move(o);
 }
+void render_corner(u32 w, u32 h, const u32* rgba, float height, float alpha) {
+    if (!dev) return;
+    Corner c;
+    if (alpha > 0) c = {make_image(w, h, rgba), (float)w, (float)h, height, alpha};
+    std::lock_guard lock(g_gpu);
+    g_corner = std::move(c);
+}
+void render_dim(float light) { g_light = light; }
 bool render_overlay_busy() { std::lock_guard lock(g_gpu); return (bool)g_card.view; }
 void render_photograph(const char* png) { std::lock_guard lock(g_gpu); g_photograph = png; }
 void render_set_rate(float rate) { g_screen_rate = rate; }
@@ -705,7 +725,7 @@ bool render_write_png(const char* path, u32 w, u32 h, const u32* rgba) {
     for (u32 i = 0; i < w * h; i++) memcpy(&rgb[i * 3], &rgba[i], 3);
     return write_png(path, w, h, rgb);
 }
-bool render_save(u32 id, u32 height, const char* png) {
+bool render_pixels(u32 id, u32 height, u32& w, u32& h, std::vector<u32>& rgba) {
     std::lock_guard lock(g_gpu);
     auto it = g_targets.find(id);
     if (it == g_targets.end()) return false;
@@ -717,9 +737,14 @@ bool render_save(u32 id, u32 height, const char* png) {
     ctx->CopyResource(t.p, it->second.tex.p);
     D3D11_MAPPED_SUBRESOURCE m;
     if (!check(ctx->Map(t.p, 0, D3D11_MAP_READ, 0, &m), "readback map")) return false;
-    u32 w = d.Width, h = px(height, g_sy);
-    std::vector<u8> rgb(w * h * 3);
-    for (u32 y = 0; y < h; y++) for (u32 x = 0; x < w; x++) memcpy(&rgb[(y * w + x) * 3], (u8*)m.pData + y * m.RowPitch + x * 4, 3);
+    w = d.Width; h = px(height, g_sy);
+    rgba.resize((size_t)w * h);
+    for (u32 y = 0; y < h; y++) memcpy(&rgba[(size_t)y * w], (u8*)m.pData + (size_t)y * m.RowPitch, (size_t)w * 4);
     ctx->Unmap(t.p, 0);
-    return write_png(png, w, h, rgb);
+    return true;
+}
+bool render_save(u32 id, u32 height, const char* png) {
+    u32 w, h;
+    std::vector<u32> px;
+    return render_pixels(id, height, w, h, px) && render_write_png(png, w, h, px.data());
 }

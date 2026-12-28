@@ -471,7 +471,7 @@ void sound_advance(double dt) {
         pcm[i * 2] = (s16)std::clamp(l, -32768.0f, 32767.0f);
         pcm[i * 2 + 1] = (s16)std::clamp(r, -32768.0f, 32767.0f);
     }
-    if (g_sink) g_sink(pcm.data(), frames);
+    if (g_sink && !kernel_hurried()) g_sink(pcm.data(), frames);
 }
 bool sound_quiet() {
     for (auto& [id, v] : g_voices) if (!v.ended && !v.paused) return false;

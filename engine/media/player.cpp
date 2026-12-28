@@ -4,6 +4,7 @@
 #include "render.h"
 #include "runtime.h"
 #include "scene.h"
+#include "skip.h"
 
 #include <chrono>
 #include <cstdio>
@@ -68,8 +69,9 @@ void hle_play_video(Ctx& c) {
     std::vector<u32> rgba;
     double start = kernel_seconds();
     u32 shown = 0, late = 0;
-    bool released = false, skipped = false;
+    bool skipped = false;
     scene_hold(true);
+    skip_film(true);
     gfx_finish();
     while (!skipped) {
         const Mpeg2::Picture* p = v.next();
@@ -78,11 +80,7 @@ void hle_play_video(Ctx& c) {
         while (kernel_seconds() < due) {
             kernel_poll();
             kernel_pause();
-            PadState s;
-            pad_read(s);
-            bool press = s.buttons & (PadStart | PadCross | PadCircle | PadSquare | PadTriangle);
-            if (!press) released = true;
-            else if (released) { skipped = true; break; }
+            if (skip_film_wanted()) { skipped = true; break; }
         }
         if (kernel_seconds() > due + 0.1) { late++; if (shown % 8) continue; }
         rgba.resize(v.shown_width * v.shown_height);
@@ -94,6 +92,7 @@ void hle_play_video(Ctx& c) {
         render_submit(std::move(f));
     }
     sound_video(nullptr, 0);
+    skip_film(false);
     scene_hold(false);
     printf("video: '%s' track %u, %u pictures, %u late, %u errors%s\n", file.c_str(), track, shown, late, v.errors, skipped ? ", stopped by the player" : "");
 }

@@ -46,6 +46,8 @@ bool sound_serve(u32 sid, u32 fno, u32 msg, u32 recv, u32 rsize);
 bool sound_dma(u32 dest, u32 src, u32 size);
 void sound_advance(double seconds);
 bool sound_quiet();
+void kernel_hurry(int fields);               // 0: normal. Otherwise runs ahead without waiting, with so many fields for each picture
+bool kernel_hurried();
 void sound_report();
 u32 sound_memory_used();
 void sound_set_output(void (*sink)(const s16* stereo, u32 frames)); // 48 kHz
@@ -67,6 +69,7 @@ using PadSource = void (*)(PadState&);
 using PadRumble = void (*)(u8 small_motor, u8 large_motor);
 void pad_set_source(PadSource source, PadRumble rumble);
 void pad_read(PadState& s);                     // what the player is pressing right now
+u16 pad_held();                          // the buttons the game has been told of last
 void pad_vblank();
 bool pad_dma(u32 dest, u32 src, u32 size);
 bool pad_serve(u32 msg, u32 recv, u32 rsize);

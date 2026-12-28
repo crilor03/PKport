@@ -1,12 +1,14 @@
 // Runs the original program from its entry point until a missing service or the
 // time limit stops it. Buttons can be pressed on schedule to get past screens.
 #include "camera.h"
+#include "skip.h"
 #include "frontend.h"
 #include "mod_layer.h"
 #include "render.h"
 #include "runtime.h"
 #include "scene.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -171,6 +173,7 @@ static void tour_text(const std::string& t) {
 static void tour_pad(PadState& s) {
     u64 t = kernel_vblanks() - g_map_since;
     for (auto& k : g_tour) if (k.what == "tap" && k.map == g_map && t >= k.at && (t - k.at) % k.b < 6) s.buttons |= (u16)k.a;
+    if (skip_film_playing()) s.buttons = kernel_vblanks() % 90 < 70 ? PadCross : 0;           // films are stopped the player's way
 }
 // PK_ORBIT=<first picture>:<pictures>:<degrees> turns the camera's place round the hero in each of those pictures.
 static struct { unsigned long long at, n; float step; } g_orbit;
@@ -294,7 +297,14 @@ int main(int argc, char** argv) {
         p += used;
         if (*p == ',') p++;
     }
-    if (getenv("PK_CAMERA")) camera_enable(true);
+    if (getenv("PK_STICKS")) {                              // the two sticks of the lettering in plain colours: red left, blue right
+        std::vector<u32> px(1024 * 1024);
+        const std::vector<PromptPlace> places = {{38, 2, 72, 34}, {187, 37, 221, 69}};
+        for (int n = 0; n < 2; n++) for (u32 y = places[(size_t)n].y0 * 4; y < places[(size_t)n].y1 * 4; y++) for (u32 x = places[(size_t)n].x0 * 4; x < places[(size_t)n].x1 * 4; x++) px[y * 1024 + x] = n ? 0x80ff0000 : 0x800000ff;
+        scene_prompts(1, places, std::move(px));
+        scene_prompt_set(1);
+    }
+    if (getenv("PK_CAMERA") && !getenv("PK_CAMERA_FROM")) camera_enable(true);
     if (const char* o = getenv("PK_ORBIT")) sscanf(o, "%llu:%llu:%f", &g_orbit.at, &g_orbit.n, &g_orbit.step);
     if (const char* w = getenv("PK_WATCH")) { unsigned long long at = 0; sscanf(w, "%llu:%x", &at, &g_watch.addr); g_watch.at = at; }
     // PK_GO="1500:76.87:6.86:10.47" carries the hero to that place at that frame.
@@ -338,13 +348,55 @@ int main(int argc, char** argv) {
         }
         for (auto& k : pokes) if (k.hold && n > k.at) wr<u32>(k.addr, k.value); else if (k.at == n) { wr<u32>(k.addr, k.value); printf("poke %x = %x at %llu\n", k.addr, k.value, (unsigned long long)n); }
         for (auto& g : goes) if (n >= g.at && !g.done) place_hero_step(g.x, g.y, g.z, g.done);
+        static struct { unsigned long long at, n; int fields; } hurry;      // PK_HURRY=<first>:<fields>:<fields for each picture>
+        static const bool hurrying = getenv("PK_HURRY") && sscanf(getenv("PK_HURRY"), "%llu:%llu:%d", &hurry.at, &hurry.n, &hurry.fields) == 3;
+        if (hurrying) kernel_hurry(n >= hurry.at && n < hurry.at + hurry.n ? hurry.fields : 0);
+        static const bool tell_hud = getenv("PK_HUD");
+        static bool hud = false, scene = false;
+        if (tell_hud && scene != camera_scene()) { scene = !scene; PadState s; pad_read(s); printf("scene %s at %llu, hud %d, buttons %x\n", scene ? "begins" : "ends", (unsigned long long)n, scene_playing(), s.buttons); }
+        if (tell_hud && hud != scene_playing()) { hud = !hud; printf("hud %s at %llu, picture %llu\n", hud ? "on" : "off", (unsigned long long)n, (unsigned long long)scene_shown()); }
+        static const u64 camera_from = getenv("PK_CAMERA_FROM") ? strtoull(getenv("PK_CAMERA_FROM"), nullptr, 0) : 0;     // switches it on there
+        if (camera_from && n == camera_from) camera_enable(true);
         // PK_CAMERA="1500:60:2:0" turns the player's camera by so many degrees right and up in each of those pictures.
         static struct { unsigned long long at, n; float x, y; } turn;
         static const bool turning = getenv("PK_CAMERA") && sscanf(getenv("PK_CAMERA"), "%llu:%llu:%f:%f", &turn.at, &turn.n, &turn.x, &turn.y) == 4;
         if (turning && n >= turn.at && n < turn.at + turn.n) camera_turn(turn.x / 57.29578f, turn.y / 57.29578f);
+        // PK_CHECK=<first picture>:<pictures>: moved back by a whole step, a picture must be the one before. Lists where
+        // it is not, in blocks of 16 pixels.
+        static struct { unsigned long long at, n; } look;
+        static const bool looking = getenv("PK_CHECK") && sscanf(getenv("PK_CHECK"), "%llu:%llu", &look.at, &look.n) == 2;
+        if (looking && n >= look.at && n < look.at + look.n) {
+            static std::vector<u32> before, now, back;
+            static u64 last = 0;
+            u32 w = 0, h = 0;
+            if (scene_shown() != last && scene_pixels(w, h, now)) {
+                if (before.size() == now.size()) {
+                    render_replay(0);
+                    scene_pixels(w, h, back);
+                    struct Block { float d; u32 x, y; };
+                    std::vector<Block> worst;
+                    for (u32 y = 0; y + 16 <= h; y += 16) for (u32 x = 0; x + 16 <= w; x += 16) {
+                        u32 sum = 0;
+                        for (u32 j = 0; j < 16; j++) for (u32 i = 0; i < 16; i++) for (int s = 0; s < 24; s += 8) sum += (u32)std::abs((int)(before[(y + j) * w + x + i] >> s & 255) - (int)(back[(y + j) * w + x + i] >> s & 255));
+                        worst.push_back({sum / 768.0f, x, y});
+                    }
+                    std::sort(worst.begin(), worst.end(), [](const Block& a, const Block& b) { return a.d > b.d; });
+                    printf("back %llu:", (unsigned long long)n);
+                    for (int i = 0; i < 6; i++) printf(" %.0f@%u,%u", worst[(size_t)i].d, worst[(size_t)i].x, worst[(size_t)i].y);
+                    printf("\n");
+                    render_replay(1);
+                }
+                before = now;
+                last = scene_shown();
+            }
+            scene_log_motions(true);
+        }
         tour_picture();
         orbit_picture(n);
-        if (stick.n && n >= stick.at && n <= stick.at + stick.n && (n - stick.at) % 15 == 0) {
+        static struct { unsigned long long at, n; } where;      // PK_WHERE=<first picture>:<pictures>: the same without a stick
+        static const bool telling = getenv("PK_WHERE") && sscanf(getenv("PK_WHERE"), "%llu:%llu", &where.at, &where.n) == 2;
+        if ((stick.n && n >= stick.at && n <= stick.at + stick.n && (n - stick.at) % 15 == 0) || (telling && n >= where.at && n <= where.at + where.n && (n - where.at) % 15 == 0)) {
+            printf("%llu ", (unsigned long long)n);
             const u32 m = rd<u32>(rd<u32>(rd<u32>(0xB433C0u + 4) + 12) + 0x20) + 0x40;       // place of the camera, and of the hero
             const u32 h = rd<u32>(rd<u32>(rd<u32>(HERO + 4) + 12) + 0x20) + 0x40;
             const float x = rd<float>(m) - rd<float>(h), y = rd<float>(m + 4) - rd<float>(h + 4), z = rd<float>(m + 8) - rd<float>(h + 8);

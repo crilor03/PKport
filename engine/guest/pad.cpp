@@ -3,7 +3,9 @@
 // from an input source: XInput by default, replaceable by the game window.
 #include "camera.h"
 #include "runtime.h"
+#include "skip.h"
 
+#include <atomic>
 #include <cstdio>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -56,6 +58,7 @@ void xinput_rumble(u8 small_motor, u8 large_motor) {
     XINPUT_VIBRATION v{(WORD)(large_motor * 257), (WORD)(small_motor ? 65535 : 0)};
     for (DWORD i = 0; i < 4; i++) set(i, &v);
 }
+std::atomic<u16> g_held{0};
 PadSource g_source = xinput_source;
 PadRumble g_rumble = xinput_rumble;
 
@@ -64,7 +67,9 @@ void publish() {
     if (!g_port.open) return;
     PadState s;
     g_source(s);
+    g_held = s.buttons;
     camera_sticks(s);
+    if (skip_takes_cross()) s.buttons &= (u16)~PadCross;
     u32 a = g_port.buffer + (++g_port.frame & 1) * 128;
     u8 b[128] = {};
     u16 released = (u16)~s.buttons;
@@ -98,6 +103,7 @@ void publish() {
 
 void pad_set_source(PadSource source, PadRumble rumble) { g_source = source; g_rumble = rumble; }
 void pad_read(PadState& s) { g_source(s); }
+u16 pad_held() { return g_held; }
 void pad_vblank() { publish(); }
 
 bool pad_dma(u32 dest, u32 src, u32 size) {

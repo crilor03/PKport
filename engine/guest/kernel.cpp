@@ -3,6 +3,7 @@
 #include "frontend.h"
 #include "runtime.h"
 #include "scene.h"
+#include "skip.h"
 
 #include <chrono>
 #include <cstdio>
@@ -41,6 +42,7 @@ void* g_main_fiber;
 std::chrono::nanoseconds g_skipped{0};          // time jumped over while loading
 bool g_virtual;                                 // tests: time passes only when the game waits
 std::chrono::nanoseconds g_virtual_time{0};
+int g_hurry = 0;                                // a skipped scene: fields for each picture, without waiting
 double g_speed = 1;                             // tests can run the console clock faster than real time
 struct Clock {
     using duration = std::chrono::nanoseconds;
@@ -78,6 +80,7 @@ void run_irq(u32 cause, bool dmac = false) {
     g_in_irq = false;
 }
 
+void jump(std::chrono::nanoseconds by) { if (by.count() > 0) (g_virtual ? g_virtual_time : g_skipped) += by; }
 void service_time() {
     if (g_in_irq) return;
     for (size_t i = 0; i < g_alarms.size();) {
@@ -115,6 +118,7 @@ void service_time() {
     if (g_next_vblank < now) g_next_vblank = now + kField;
     g_vblanks++;
     pad_vblank();
+    skip_vblank();
     scene_vblank();
     if (g_on_vblank) g_on_vblank(g_vblanks);
     if (g_vsync_flag) wr<u32>(g_vsync_flag, 1);
@@ -140,11 +144,13 @@ void reschedule() {
     if (g_in_irq) return;
     int n = best_ready();
     auto idle_since = Clock::now();
+    const u64 before = g_vblanks;
     while (n < 0) {
         auto now = Clock::now();
         auto from = std::chrono::steady_clock::now();
         if (now - idle_since > std::chrono::seconds(30)) rt_stop("deadlock: every thread is waiting", g_cur, g_threads[g_cur].sema);
-        if (g_virtual) g_virtual_time += std::chrono::milliseconds(1);
+        if (g_hurry) jump(g_next_vblank - now);
+        else if (g_virtual) g_virtual_time += std::chrono::milliseconds(1);
         // The game reads the disc in small steps, one per picture. When everything is waiting for
         // that and nothing is audible, go straight to the next step.
         else if (now < g_next_vblank && services_loading(g_vblanks) && sound_quiet()) g_skipped += g_next_vblank - now;
@@ -153,6 +159,9 @@ void reschedule() {
         service_time();
         g_waiting = false;
         n = best_ready();
+        // Skipping: time goes on while the game is at its next picture, as on a console that cannot keep up. Its clocks
+        // then make longer steps, so that a scene needs fewer pictures.
+        if (n >= 0 && g_vblanks != before) for (int i = 1; i < g_hurry; i++) { jump(g_next_vblank - Clock::now()); service_time(); }
     }
     if ((u32)n == g_cur) return;
     g_cur = (u32)n;
@@ -191,6 +200,8 @@ double kernel_idle_ms() { return std::chrono::duration<double, std::milli>(g_idl
 u64 kernel_vblanks() { return g_vblanks; }
 void kernel_set_speed(double factor) { if (factor <= 0) g_virtual = true; else g_speed = factor; }
 void kernel_busy() { if (g_virtual) g_virtual_time += std::chrono::microseconds(300); }
+void kernel_hurry(int fields) { g_hurry = fields; }
+bool kernel_hurried() { return g_hurry > 0; }
 bool kernel_waiting() { return g_waiting; }
 void kernel_pause() { if (g_virtual) g_virtual_time += std::chrono::milliseconds(1); else Sleep(1); }
 double kernel_seconds() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }

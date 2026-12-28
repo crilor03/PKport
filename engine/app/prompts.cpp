@@ -2,9 +2,12 @@
 
 #include "render.h"            // before the Windows headers, which use the name DrawState
 #include "scene.h"
+#include "skip.h"
 #include "canvas.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 
 namespace {
@@ -39,13 +42,22 @@ void keys(Canvas& c, Rect r, const std::string& up, const std::string& left, con
     key(c, {r.x + s + g, y + s + g, s, s}, down);
     key(c, {r.x + 2 * (s + g), y + s + g, s, s}, right);
 }
-void mouse(Canvas& c, Rect r, int button) {
+void mouse(Canvas& c, Rect r, int button) {                // -1: the mouse itself is moved, sideways
+    if (button < 0) {
+        const float y = r.y + r.h / 2, a = r.w * 0.13f;
+        for (int side : {0, 1}) {
+            const float tip = side ? r.x + r.w * 0.98f : r.x + r.w * 0.02f, back = side ? tip - a : tip + a;
+            for (float d : {-a, a}) { c.line(tip, y, back, y + d, kInk, r.w * 0.12f); }
+            for (float d : {-a, a}) { c.line(tip, y, back, y + d, kWhite, r.w * 0.06f); }
+        }
+        r = {r.x + r.w * 0.16f, r.y + r.h * 0.1f, r.w * 0.68f, r.h * 0.8f};
+    }
     const Rect m = {r.x + r.w * 0.19f, r.y + r.h * 0.02f, r.w * 0.62f, r.h * 0.96f};
     const Color lit{0.25f, 0.72f, 1.0f};
     c.box(m, kCap, m.w * 0.45f);
     const float top = m.h * 0.44f;
     c.push({button == 2 ? m.x + m.w / 2 : m.x, m.y, button == 1 ? m.w : m.w / 2, top});
-    if (button != 1) c.box(m, lit, m.w * 0.45f);
+    if (button == 0 || button == 2) c.box(m, lit, m.w * 0.45f);
     c.pop();
     c.line(m.x, m.y + top, m.x + m.w, m.y + top, kInk, r.w * 0.045f);
     c.line(m.x + m.w / 2, m.y, m.x + m.w / 2, m.y + top, kInk, r.w * 0.045f);
@@ -85,10 +97,82 @@ void pad_button(Canvas& c, Rect r, const std::string& b) {
 // Where the lettering has its buttons (256 x 256, upside down).
 struct Place { const char* what; float x0, y0, x1, y1; };
 constexpr Place kPlaces[] = {{"stick", 38, 2, 72, 34}, {"r1", 77, 3, 107, 33}, {"l1", 113, 3, 143, 33}, {"cross", 151, 3, 183, 35}, {"r2", 189, 3, 219, 33}, {"l2", 224, 3, 254, 33},
-    {"b:cross", 1, 42, 21, 62}, {"circle", 24, 42, 44, 62}, {"square", 45, 42, 65, 62}, {"triangle", 68, 42, 88, 62}, {"stick", 187, 37, 221, 69}};
+    {"b:cross", 1, 42, 21, 62}, {"circle", 24, 42, 44, 62}, {"square", 45, 42, 65, 62}, {"triangle", 68, 42, 88, 62}, {"right stick", 187, 37, 221, 69}};
+
+// --- "hold to skip" -----------------------------------------------------------------
+// The signs are drawn once, for each kind of button; the ring is painted into a copy whenever it grows.
+struct Sign { u32 w = 0, h = 0; std::vector<u32> px[2]; } g_signs[4];           // 0: "hold", 1: "skipping"
+constexpr float kSign = 64, kSignScale = 2.5f;              // height, and how much finer it is drawn
+void make_signs(Canvas& c, const PromptNames& n, bool italian) {
+    for (int set = 0; set < 4; set++) for (int busy = 0; busy < 2; busy++) {
+        const bool typed = set == (int)Prompts::Keyboard || (set == (int)Prompts::Mouse && !n.mouse.count("cross"));       // a small key is hard to read
+        const std::string name = typed ? " " + short_name(n.keys.at("cross")) : "";
+        const std::string words[2] = {italian ? "Tieni premuto" + name + " per saltare" : "Hold" + name + " to skip", italian ? "Salto la scena" : "Skipping"};
+        const float w = kSign + std::max(c.text_width(words[0], 19, true), c.text_width(words[1], 19, true)) + 26;
+        c.scaled((int)(w * kSignScale), (int)(kSign * kSignScale), kSignScale);
+        if (!c.begin()) return;
+        c.clear();
+        c.box({0, 0, w, kSign}, Color{0.02f, 0.03f, 0.06f, 0.78f}, kSign / 2);
+        const Rect r = {16, 16, kSign - 32, kSign - 32};
+        if (!busy) {
+            if (set == (int)Prompts::Xbox) pad_button(c, r, n.pad.at("cross"));
+            else if (auto m = n.mouse.find("cross"); set == (int)Prompts::Mouse && m != n.mouse.end()) mouse(c, r, m->second);
+            else if (set != (int)Prompts::Console) key(c, r, n.keys.at("cross"));
+            else {                                          // the PlayStation's cross
+                disc(c, r);
+                const float s = r.w * 0.2f, x = r.x + r.w / 2, y = r.y + r.h / 2;
+                for (float d : {-s, s}) c.line(x - s, y - d, x + s, y + d, Color{0.55f, 0.66f, 1.0f}, r.w * 0.1f);
+            }
+        }
+        c.text(words[busy], {kSign - 2, 0, w - kSign, kSign}, 19, kWhite, Align::Left, true, true);
+        c.end();
+        Sign& s = g_signs[set];
+        if (!c.pixels(s.w, s.h, s.px[busy])) return;
+    }
+}
+// A ring round the button, from `from` on, clockwise; both in turns.
+void ring(std::vector<u32>& px, u32 w, u32 h, float from, float length) {
+    const float c = (float)h / 2, inner = c * 0.72f, outer = c * 0.88f;
+    for (u32 y = 0; y < h; y++) for (u32 x = 0; x < std::min(w, h); x++) {
+        const float dx = (float)x + 0.5f - c, dy = (float)y + 0.5f - c, d = std::hypot(dx, dy);
+        const float in = std::clamp(std::min(d - inner, outer - d) + 0.5f, 0.0f, 1.0f);
+        if (in <= 0) continue;
+        float turn = std::atan2(dx, -dy) / 6.2831853f - from;
+        turn -= std::floor(turn);
+        const float lit = std::clamp((length - turn) * d * 6.2831853f, 0.0f, 1.0f);
+        const float ink[3] = {0.18f + 0.0f * lit, 0.2f + 0.75f * lit, 0.26f + 0.24f * lit};
+        u32& p = px[(size_t)y * w + x];
+        u32 out = 0;
+        for (int s = 0; s < 24; s += 8) out |= (u32)std::lround((float)(p >> s & 255) * (1 - in) + ink[s / 8] * 255 * in) << s;
+        p = out | (u32)std::lround((float)(p >> 24) * (1 - in) + 255 * in) << 24;
+    }
+}
 }
 
-void prompts_make(const std::filesystem::path& art, const PromptNames& n, const std::string& test_folder) {
+void prompts_skip_sign(Prompts set) {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point last;
+    static float alpha = 0, light = 1, spin = 0;
+    const auto now = Clock::now();
+    if (now - last < std::chrono::milliseconds(15)) return;
+    const float dt = std::min(0.1f, std::chrono::duration<float>(now - last).count());
+    last = now;
+    const SkipView v = skip_view();
+    const bool on = v.offer || v.progress > 0 || v.skipping;
+    const float before = light;
+    alpha = std::clamp(alpha + (on ? dt / 0.12f : -dt / 0.25f), 0.0f, 1.0f);
+    light = std::clamp(light + (v.skipping ? -dt / 0.2f : dt / 0.3f), 0.0f, 1.0f);
+    if (light != before) render_dim(light);
+    static bool shown = false;
+    const Sign& s = g_signs[(int)set & 3];
+    if (alpha <= 0 || s.px[1].empty()) { if (shown) render_corner(0, 0, nullptr, 0, 0); shown = false; return; }
+    std::vector<u32> px = s.px[v.skipping];
+    spin += dt;
+    if (v.skipping) ring(px, s.w, s.h, spin * 1.1f, 0.3f); else ring(px, s.w, s.h, 0, v.progress);
+    render_corner(s.w, s.h, px.data(), 0.075f, alpha);
+    shown = true;
+}
+void prompts_make(const std::filesystem::path& art, const PromptNames& n, bool italian, const std::string& test_folder) {
     std::vector<PromptPlace> places;
     for (auto& p : kPlaces) places.push_back({(u32)p.x0, (u32)p.y0, (u32)p.x1, (u32)p.y1});
     Canvas c;
@@ -100,7 +184,11 @@ void prompts_make(const std::filesystem::path& art, const PromptNames& n, const 
         for (auto& p : kPlaces) {
             const Rect r = {p.x0, 256 - p.y1, p.x1 - p.x0, p.y1 - p.y0};
             const std::string what = std::string(p.what) == "b:cross" ? "cross" : p.what;
-            if (what == "stick") { if (set == Prompts::Xbox) pad_button(c, r, "leftstick"); else keys(c, r, n.keys.at("stick_up"), n.keys.at("stick_left"), n.keys.at("stick_down"), n.keys.at("stick_right")); }
+            if (what == "right stick") {
+                if (set == Prompts::Xbox) pad_button(c, r, "rightstick");
+                else if (set == Prompts::Mouse) mouse(c, r, -1);
+                else keys(c, r, n.keys.at("look_up"), n.keys.at("look_left"), n.keys.at("look_down"), n.keys.at("look_right"));
+            } else if (what == "stick") { if (set == Prompts::Xbox) pad_button(c, r, "leftstick"); else keys(c, r, n.keys.at("stick_up"), n.keys.at("stick_left"), n.keys.at("stick_down"), n.keys.at("stick_right")); }
             else if (what == "cross" && what == p.what) { if (set == Prompts::Xbox) cross(c, r, -1); else keys(c, r, n.keys.at("up"), n.keys.at("left"), n.keys.at("down"), n.keys.at("right")); }
             else if (set == Prompts::Xbox) pad_button(c, r, n.pad.at(what));
             else if (auto m = n.mouse.find(what); set == Prompts::Mouse && m != n.mouse.end()) mouse(c, r, m->second);
@@ -120,4 +208,5 @@ void prompts_make(const std::filesystem::path& art, const PromptNames& n, const 
         }
         scene_prompts((u32)set, places, std::move(flipped));
     }
+    make_signs(c, n, italian);
 }

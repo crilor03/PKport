@@ -82,6 +82,9 @@ u64 render_shown();                         // pictures given to the screen, tho
 void render_window(u32& width, u32& height);
 void render_overlay(u32 w, u32 h, const u32* rgba, float seconds);  // slides in over the picture; premultiplied colours
 bool render_overlay_busy();
+void render_corner(u32 w, u32 h, const u32* rgba, float height, float alpha);     // a sign in the upper right corner, `height` of the window's; stays until alpha is 0
+void render_dim(float light);              // 1: the picture as it is, 0: black
 void render_photograph(const char* png);    // tests: the next picture exactly as the window gets it
 bool render_write_png(const char* png, u32 w, u32 h, const u32* rgba);
 bool render_save(u32 target, u32 height, const char* png);
+bool render_pixels(u32 target, u32 height, u32& w, u32& h, std::vector<u32>& rgba);     // tests: what is on that surface

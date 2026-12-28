@@ -38,6 +38,7 @@ bool g_mouse = true, g_captured = false, g_aiming = false;
 float g_mouse_x = 0.08f, g_mouse_y = 0.08f;       // degrees for a dot
 u16 g_mouse_buttons[3];                         // left, middle, right
 std::string g_prompts = "auto";
+Prompts g_shown_buttons = Prompts::Console;
 bool g_by_pad = false;                          // what the player used last
 bool g_quit = false;const std::map<std::string, u16> kButtons = {
     {"up", PadUp}, {"down", PadDown}, {"left", PadLeft}, {"right", PadRight}, {"cross", PadCross}, {"square", PadSquare}, {"circle", PadCircle},
@@ -91,6 +92,7 @@ void show_buttons() {
     else if (g_prompts == "console") p = Prompts::Console;
     static Prompts now = Prompts::Console;
     if (p != now) { now = p; printf("buttons: %s\n", p == Prompts::Xbox ? "Xbox controller" : p == Prompts::Keyboard ? "keyboard" : p == Prompts::Mouse ? "keyboard and mouse" : "as on the console"); }
+    g_shown_buttons = p;
     scene_prompt_set((u32)p);
 }
 void using_pad(bool pad) { if (pad != g_by_pad) { g_by_pad = pad; show_buttons(); } }
@@ -102,12 +104,13 @@ void make_buttons() {
     for (auto& [k, in] : g_pad_map) { const char* s = in.button != SDL_GAMEPAD_BUTTON_INVALID ? SDL_GetGamepadStringForButton(in.button) : SDL_GetGamepadStringForAxis(in.trigger); n.pad[k] = s ? s : standard.get("pad_" + k); }
     for (auto& [k, bit] : kButtons) for (int i : {1, 2, 0}) if (g_mouse && g_mouse_buttons[i] == bit) n.mouse[k] = i;
     const char* folder = getenv("PK_PROMPTS");      // tests: the pictures as files
-    prompts_make(g_root / "assets/processed/launcher", n, folder ? folder : "");
+    prompts_make(g_root / "assets/processed/launcher", n, pk::italian(g_set.get("language")), folder ? folder : "");
     show_buttons();
 }
-u64 g_test_start = 0;
+u64 g_test_start = 0, g_test_hold = 0;
 void read_input(PadState& s) {
     if (kernel_vblanks() < g_test_start) s.buttons |= PadStart;
+    if (kernel_vblanks() < g_test_hold) s.buttons |= PadCross;
     const bool* k = SDL_GetKeyboardState(nullptr);
     auto down = [&](const char* n) { return k[g_keys.at(n)]; };
     bool alt = SDL_GetModState() & SDL_KMOD_ALT;            // Alt+Enter changes the window, not the game
@@ -118,8 +121,9 @@ void read_input(PadState& s) {
     if (g_captured) {
         const SDL_MouseButtonFlags m = SDL_GetMouseState(nullptr, nullptr);
         for (int i = 0; i < 3; i++) if (m & SDL_BUTTON_MASK(i + 1)) s.buttons |= g_mouse_buttons[i];
-        g_aiming = s.buttons & PadR1;
-        if (g_aiming) { u8 x, y; g_aim.pay(x, y); if (x != 128) s.rx = x; if (y != 128) s.ry = y; }
+        const bool looks = s.buttons & PadR1;
+        g_aiming = s.buttons & (PadR1 | PadR2);
+        if (g_aiming) { u8 x, y; if (looks) g_aim.pay(x, y); else g_aim.flick(x, y); if (x != 128) s.rx = x; if (y != 128) s.ry = y; }
         else g_aim.forget();
     }
     if (!g_pad) return;
@@ -175,12 +179,12 @@ void quit() {
     fflush(stdout);
     _Exit(0);
 }
-// Tests: PK_TEST_USE="600:key,900:pad,950:start" acts as if that had just been used, or presses Start; PK_PHOTOS="620,920" saves the window (PK_PHOTO_DIR).
+// Tests: PK_TEST_USE="600:key,900:pad,950:start" acts as if that had just been used, or presses Start, or holds the console's cross ("300:hold=40" fields); PK_PHOTOS="620,920" saves the window (PK_PHOTO_DIR).
 void test_aids(u64 pictures) {
     static const char *use = getenv("PK_TEST_USE"), *photos = getenv("PK_PHOTOS"), *folder = getenv("PK_PHOTO_DIR");
     for (const char* p = use; p && *p;) {
         char* e;
-        if (strtoull(p, &e, 10) == pictures && *e == ':') { if (e[1] == 's') g_test_start = pictures + 6; else using_pad(e[1] == 'p'); }
+        if (strtoull(p, &e, 10) == pictures && *e == ':') { if (e[1] == 's') g_test_start = pictures + 6; else if (e[1] == 'h') g_test_hold = pictures + (e[5] == '=' ? strtoull(e + 6, nullptr, 10) : 90); else using_pad(e[1] == 'p'); }
         p = strchr(p, ',');
         if (p) p++;
     }
@@ -196,6 +200,7 @@ void events(u64 pictures) {
     test_aids(pictures);    static bool told = false;                       // the launcher waits for the first picture
     if (!told && render_shown() > 0) { told = true; pk::write_status(g_root, {"running", "", ""}); }
     if (g_achievements) g_achievements->frame();
+    prompts_skip_sign(g_shown_buttons);
     // One line every ten seconds: how many of the 599 possible pictures were really drawn.
     static u64 shown = 0;
     if (pictures % 600 == 0) {

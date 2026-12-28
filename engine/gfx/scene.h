@@ -11,6 +11,8 @@ void scene_vblank();
 void scene_view(float wide, float margin);                     // the view the game is about to draw with
 void scene_hold(bool on);                                      // while a video is on screen
 bool scene_save(const char* png);
+bool scene_pixels(u32& w, u32& h, std::vector<u32>& rgba);     // tests: the same, not saved
+void scene_log_motions(bool on);                               // tests: what was not recognised, or might be something else
 void scene_trace(const char* path);                            // starts a draw list, or ends it with null
 u64 scene_shown();                                             // pictures presented so far
 void scene_report();

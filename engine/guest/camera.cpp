@@ -1,7 +1,8 @@
 // The player's own camera ("camera = free" in the settings). The game's camera follows angles written into the levels.
 // Here the game goes on working out its own place for the camera, and just before that place is handed to the engine's
 // movement code it is replaced by one round the hero, at angles the player chooses. Walls are found with the ray test
-// the levels use themselves. In scenes, and in first person (R1), the game has the camera as before.
+// the levels use themselves. In scenes, in first person (R1) and while aiming at a target (R2), the game has the camera
+// and the right stick as before.
 #include "camera.h"
 
 #include "runtime.h"
@@ -21,6 +22,8 @@ std::atomic<bool> g_on{false};
 std::atomic<float> g_turn{0}, g_tilt{0};        // asked for by the player and not yet carried out
 bool g_steering = false, g_stick_used = false;  // the player has the camera; and is moving the left stick
 float g_stick;                                  // where it points: 0 forward, clockwise
+u64 g_heard, g_moved;                           // when anybody last did, and when a camera was last at work
+u32 g_deaf = 99;                                // pictures since the hero last listened to the stick
 float g_yaw, g_pitch = kStart, g_far = kDistance, g_share;  // g_share: 0 the game's place, 1 the player's
 bool g_ready, g_invert;
 float g_speed = 1;
@@ -61,7 +64,7 @@ void camera_sticks(PadState& s) {
     const auto part = [](u8 v) { return std::clamp((v - 127.5f) / 127.5f, -1.0f, 1.0f); };
     g_stick_used = s.lx != 128 || s.ly != 128;
     if (g_stick_used) g_stick = std::atan2(part(s.lx), -part(s.ly));
-    if (!(s.buttons & PadR1) && (s.rx != 128 || s.ry != 128)) {           // finer near the middle; up to 170 degrees a second
+    if (!(s.buttons & (PadR1 | PadR2)) && (s.rx != 128 || s.ry != 128)) {           // finer near the middle; up to 170 degrees a second
         const float x = part(s.rx), y = part(s.ry), n = std::min(1.0f, std::hypot(x, y)) * 0.0495f * g_speed;
         camera_turn(x * n, g_invert ? y * n * 0.7f : -y * n * 0.7f);
         s.rx = s.ry = 128;
@@ -80,6 +83,13 @@ void hle_camera_steer(Ctx& c) {                 // (matrix of the hero, his fron
     const float way = g_yaw + kPi - g_stick;
     put(sp + kDirection, {std::cos(way), std::sin(way), 0});
 }
+// The hero's script asks for the stick in every picture, now and then missing one; in scenes it does not ask at all.
+void hle_camera_reads(Ctx& c) {
+    g_heard = kernel_vblanks();
+    if (c.r[4].uw[0] == HERO_OBJECT) g_deaf = 0;
+}
+// Nobody the player could move listens, while the world goes on: a scene.
+bool camera_scene() { const u64 now = kernel_vblanks(); return now - g_moved < 12 && now - g_heard > 12; }
 void hle_camera_move(Ctx& c) {                  // (camera): place at +20, wanted move at +ac, point looked at at +a0
     const u32 s = c.r[4].uw[0], record = rd<u32>(s + 12);
     const u32 matrix = rd<u32>(HERO_OBJECT + 0x20);         // side, front, top and place of the hero
@@ -87,9 +97,10 @@ void hle_camera_move(Ctx& c) {                  // (camera): place at +20, wante
     const float behind = std::atan2(-side.x, side.y) + kPi;
     const float turn = g_turn.exchange(0), tilt = g_tilt.exchange(0);
     static const bool log = getenv("PK_CAMERA_LOG");
-    PadState pad;
-    pad_read(pad);
-    const bool mine = g_on && rd<u32>(record + 0x68) == HERO_OBJECT && !(pad.buttons & PadR1) && scene_playing();
+    const u16 held = pad_held();
+    g_deaf++;
+    g_moved = kernel_vblanks();
+    const bool mine = g_on && rd<u32>(record + 0x68) == HERO_OBJECT && !(held & (PadR1 | PadR2)) && g_deaf <= 4 && scene_playing();
     const V theirs{at.x + move.x - told.x, at.y + move.y - told.y, at.z + move.z - told.z};
     const float their_yaw = std::atan2(theirs.y, theirs.x);
     // The game follows the hero slowly. Here quickly on the ground, less so up and down, so that jumps stay calm.
@@ -99,16 +110,25 @@ void hle_camera_move(Ctx& c) {                  // (camera): place at +20, wante
         const float near_ = jump > 15 ? 1.0f : 0.4f, up = jump > 15 ? 1.0f : std::fabs(hero.z + kEyes - g_look.z) > 1.5f ? 0.35f : 0.16f;   // 15: carried to another place
         g_look.x += (hero.x - g_look.x) * near_; g_look.y += (hero.y - g_look.y) * near_; g_look.z += (hero.z + kEyes - g_look.z) * up;
     }
-    const V look = g_look;    if (!mine || !g_ready) {                    // begin where the game's camera is
+    const V look = g_look;
+    if (!mine || !g_ready) {                    // begin where the game's camera is
         const float flat = std::hypot(at.x - look.x, at.y - look.y);
         if (flat <= 0.5f) g_yaw = behind;                   // back from first person
         else { g_yaw = std::atan2(at.y - look.y, at.x - look.x); g_pitch = std::clamp(std::atan2(at.z - look.z, flat), 0.0f, 0.8f); }
         g_ready = mine;
     }
-    g_share = std::clamp(g_share + (mine ? 0.06f : -0.08f), 0.0f, 1.0f);
-    if (!g_on || g_share <= 0) { g_steering = false; g_far = kDistance; return; }
+    // A scene begins with a cut, and the game measures from the camera's new place where to put what it shows (the green
+    // picture of an enemy). So the camera is there at once.
+    const V to{at.x + move.x, at.y + move.y, at.z + move.z};
+    static V before;
+    const auto apart = [](V a, V b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z); };
+    const bool scene = !mine && (g_deaf > 4 || !scene_playing()), cut = scene && (apart(to, before) > 1 || apart(told, hero) > 6);
+    before = to;
+    const float share = g_share;
+    g_share = !g_on || cut ? 0 : std::clamp(g_share + (mine ? 0.06f : -0.08f), 0.0f, 1.0f);
+    g_steering = mine;
+    if (share <= 0 && g_share <= 0) { g_far = kDistance; return; }
     g_yaw = wrap(g_yaw - turn);
-    if (pad.buttons & PadR2) g_yaw = wrap(g_yaw + wrap(behind - g_yaw) * 0.12f);      // he faces an enemy: look over his shoulder
     g_pitch = std::clamp(g_pitch - tilt, kLow, kHigh);
     const V out{std::cos(g_yaw) * std::cos(g_pitch), std::sin(g_yaw) * std::cos(g_pitch), std::sin(g_pitch)};
     const float room = std::max(kNearest, clear_way(c, look, out, kDistance + kFromWall) - kFromWall);
@@ -120,7 +140,6 @@ void hle_camera_move(Ctx& c) {                  // (camera): place at +20, wante
     put(s + 0xa0, {told.x + (look.x - told.x) * k, told.y + (look.y - told.y) * k, told.z + (look.z - low - told.z) * k});
     put(s + 0xac, {move.x + (want.x - at.x - move.x) * k, move.y + (want.y - at.y - move.y) * k, move.z + (want.z - at.z - move.z) * k});
     wr<u16>(record + 0x70, rd<u16>(record + 0x70) | 0x0f);  // straight to that place and direction: no limit, no inertia
-    g_steering = true;
     static u32 n = 0;
     if (log && n++ % 15 == 0) printf("camera: mine %.1f %.1f far %.2f, theirs %.1f; hero faces %.1f at %.2f %.2f\n", g_yaw * 57.3f, g_pitch * 57.3f, g_far, their_yaw * 57.3f, (behind - kPi) * 57.3f, hero.x, hero.y);
 }

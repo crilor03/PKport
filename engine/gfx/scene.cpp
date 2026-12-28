@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -96,6 +97,7 @@ struct Placed {
     Matrix m; float cx = 320, cy = 224;
     std::vector<u64> looks;                                 // what its packets look like, whatever their position
     u32 vertices = 0, sample[4]{}, samples = 0;
+    float at[4][2]{};                                       // where those vertices were in the picture
 };
 Frame g_frame_now;
 std::vector<Placed> g_placed(1), g_placed_before;
@@ -303,6 +305,18 @@ void change_buttons(Frame& f) {
     const u32 set = g_button_set;
     if (!set || g_buttons[set].whole.empty()) return;
     const u64 key = lettering_key(set);
+    // The lettering has the same stick twice. The menus use the first one for "select", and the hint over things to aim
+    // at has it again, after R2, where the right stick is meant: there it becomes the second one.
+    const auto cell = [&](u32 i, float& y) {
+        const Vertex* v = &f.vertices[i];
+        const float x = (v[0].s / v[0].q + v[1].s / v[1].q + v[2].s / v[2].q) / 3 * 256, t = (v[0].t / v[0].q + v[1].t / v[1].q + v[2].t / v[2].q) / 3 * 256;
+        y = (v[0].y + v[1].y + v[2].y) / 3;
+        return x > 38 && x < 72 && t > 2 && t < 34 ? 1 : x > 189 && x < 219 && t > 3 && t < 33 ? 2 : 0;
+    };
+    float r2 = -1e9f, y;
+    for (auto& s : f.steps) if (s.state.texturing == Texturing::Image && s.state.texture == kLettering) for (u32 i = s.first; i + 2 < s.first + s.count; i += 3) if (cell(i, y) == 2) r2 = y;
+    for (auto& s : f.steps) if (r2 > -1e8f && s.state.texturing == Texturing::Image && s.state.texture == kLettering) for (u32 i = s.first; i + 2 < s.first + s.count; i += 3)
+        if (cell(i, y) == 1 && std::fabs(y - r2) < 30) for (int k = 0; k < 3; k++) { Vertex& v = f.vertices[i + (u32)k]; v.s += 149 / 256.0f * v.q; v.t += 35 / 256.0f * v.q; }
     for (auto& s : f.steps) if (s.state.texturing == Texturing::Image && s.state.texture == kLettering) {
         if (!render_has_image(key)) render_add_image(key, 1024, 1024, g_buttons[set].whole.data());
         s.state.texture = key;
@@ -671,6 +685,77 @@ void hold_sheets(Frame& f) {
         if (edge * 2 > s.count) for (u32 i = s.first; i < s.first + s.count; i++) if (f.vertices[i].motion) f.vertices[i].motion = still;
     }
 }
+bool g_log_motions;
+// A character is a body that bends, a mesh that has each new pose at once, and stiff pieces: head, hands, what they
+// hold. If each piece travelled by itself between two poses, it would come loose from the body for a moment. So the
+// pieces take the motion of their body. Which mesh bends, and which pieces belong to it, is learned by watching.
+struct Habit { u16 bends = 0; bool soft = false; s8 belongs = 0; };
+std::unordered_map<u64, Habit> g_habits;                    // by looks
+u64 g_kept_together, g_apart_lost;
+double g_apart_most;                                        // pixels a piece would have been away from its body
+bool origin(const Placed& p, double (&o)[3]) {              // in the engine's units, seen from the eye
+    const Matrix& m = p.m;
+    const double w = m[15], s2 = m[12] * m[12] + m[13] * m[13] + m[14] * m[14];
+    if (!(w > 0.01) || !(s2 > 1e-12)) return false;
+    const double fx2 = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) / s2 - p.cx * p.cx, fy2 = (m[4] * m[4] + m[5] * m[5] + m[6] * m[6]) / s2 - p.cy * p.cy;
+    if (!(fx2 > 1) || !(fy2 > 1)) return false;
+    o[0] = (m[3] - p.cx * w) / std::sqrt(fx2); o[1] = (m[7] - p.cy * w) / std::sqrt(fy2); o[2] = w;
+    return true;
+}
+void keep_together(std::vector<Matrix>& back, const std::vector<s32>& from, u32 camera, std::vector<u32>& found) {
+    if (g_habits.size() > 50000) g_habits.clear();
+    std::vector<u32> bodies;
+    for (u32 i = 1; i < g_placed.size(); i++) {
+        const Placed& p = g_placed[i];
+        if (!p.vertices || p.flat) continue;
+        Habit& h = g_habits[p.looks[0]];
+        if (from[i] >= 0 && !h.soft && g_placed_before[(size_t)from[i]].vertices == p.vertices && p.vertices >= 24) {
+            const Placed& b = g_placed_before[(size_t)from[i]];
+            int off = 0;
+            for (u32 k = 0; k < std::min(p.samples, 4u); k++) {
+                double x, y;
+                off += moved(back[i], g_frame_now.vertices[p.sample[k]], x, y) && (std::fabs(x - b.at[k][0]) > 1 || std::fabs(y - b.at[k][1]) > 1);
+            }
+            h.bends = (u16)(h.bends << 1 | (off >= 2));
+            h.soft = std::popcount(h.bends) >= 8;
+        }
+        if (h.soft) bodies.push_back(i);
+    }
+    if (bodies.empty()) return;
+    constexpr double kReach = 2.6;                          // a hand is nearer to its body; PK is about two units high
+    constexpr u32 kApart = 12;                              // places in the order of drawing
+    const auto is_found = [&](u32 i) { return from[i] >= 0; };
+    std::sort(bodies.begin(), bodies.end(), [](u32 a, u32 b) { return g_placed[a].vertices > g_placed[b].vertices; });
+    for (u32 i = 1; i < g_placed.size(); i++) {
+        const Placed& p = g_placed[i];
+        double o[3], best = kReach;
+        if (!p.vertices || p.flat || !origin(p, o)) continue;
+        Habit& h = g_habits[p.looks[0]];
+        u32 body = 0;
+        for (u32 b : bodies) {
+            double q[3];
+            if (b == i || (b > i ? b - i : i - b) > kApart || (h.soft && g_placed[b].vertices <= p.vertices) || !origin(g_placed[b], q)) continue;
+            const double d = std::hypot(o[0] - q[0], o[1] - q[1], o[2] - q[2]);
+            // a cape bends too: the largest of those at the same place is the body
+            if (d < best - 0.3) { best = d; body = b; }
+        }
+        if (!body) continue;
+        const bool goes = is_found(body) && distance(back[body], g_placed[body], &back[camera]) > 1.5;
+        if (goes && is_found(i)) h.belongs = (s8)std::clamp(h.belongs + (distance(back[i], p, &back[camera]) > 0.7 ? 1 : -8), 0, 40);
+        if (h.belongs < 8 || (h.soft && best > 0.3)) continue;  // another character close by goes its own way
+        const Matrix with = is_found(body) ? back[body] : back[camera];
+        if (distance(with, p) >= kTooFar) continue;
+        static const bool loose = getenv("PK_LOOSE");       // for comparison: as it was
+        const double apart = distance(is_found(i) ? back[i] : back[camera], p, &with);
+        if (g_log_motions && apart > 25) printf("  apart %.0f, look %llx, picture %llu\n", apart, (unsigned long long)p.looks[0], (unsigned long long)g_frames.load());
+        if (loose) continue;
+        if (is_found(i)) g_apart_most = std::max(g_apart_most, apart);
+        else g_apart_lost++;
+        back[i] = with;
+        g_kept_together++;
+        if (std::find(found.begin(), found.end(), i) == found.end()) found.push_back(i);
+    }
+}
 void find_motions() {
     Frame& f = g_frame_now;
     f.motions.assign(g_placed.size() + 1, Motion{});           // the last one stays still
@@ -678,6 +763,7 @@ void find_motions() {
     hold_sheets(f);
     std::vector<Matrix> back(g_placed.size());              // takes this picture's places back to the previous ones
     std::vector<u32> found, lost;
+    std::vector<s32> from(g_placed.size(), -1);             // which of the things before it is
     u64 all = 0, ok = 0;
     for (u32 i = 1; i < g_placed.size(); i++) {
         Placed& p = g_placed[i];
@@ -695,12 +781,12 @@ void find_motions() {
             for (u32 j : it->second) {
                 Matrix d = multiply(g_placed_before[j].m, inverse);
                 double far = distance(d, p);
-                if (far < best) { best = far; back[i] = d; }
+                if (far < best) { best = far; back[i] = d; from[i] = (s32)j; }
             }
             if (best < kTooFar) break;
         }
         if (best < kTooFar) { ok += p.vertices; found.push_back(i); g_matched++; }
-        else { lost.push_back(i); g_unmatched++; (!ready ? g_no_inverse : !seen ? g_no_look : g_far)++; }
+        else { from[i] = -1; lost.push_back(i); g_unmatched++; (!ready ? g_no_inverse : !seen ? g_no_look : g_far)++; }
     }
     f.still = !all || ok * 5 < all * 2;
     (f.still ? g_pictures_still : g_pictures_moved)++;
@@ -714,7 +800,19 @@ void find_motions() {
         for (u32 b = 0; b < std::min<size_t>(found.size(), 96); b++) if (distance(back[found[b]], g_placed[found[b]], &back[found[a]]) < 1) votes += g_placed[found[b]].vertices;
         if (votes > most) { most = votes; camera = found[a]; }
     }
+    if (g_log_motions && getenv("PK_PARTS")) for (u32 i = 1; i < g_placed.size(); i++) {
+        const Placed& p = g_placed[i];
+        if (!p.vertices || p.flat) continue;
+        const double dc = std::find(found.begin(), found.end(), i) == found.end() ? -1 : distance(back[i], p, &back[camera]);
+        if (dc >= 0 && dc < 0.7) continue;
+        printf("  part %u v %u look %llx origin %.0f %.0f depth %.2f, against the camera %.1f, %s, belongs %d\n", i, p.vertices, (unsigned long long)p.looks[0], p.m[3] / p.m[15], p.m[7] / p.m[15], p.m[15], dc, g_habits[p.looks[0]].soft ? "bends" : "stiff", g_habits[p.looks[0]].belongs);
+    }
+    if (g_log_motions) {
+        const auto place = [&](u32 i) { const Vertex& v = g_frame_now.vertices[g_placed[i].sample[0]]; return std::pair((int)v.x, (int)v.y); };
+        for (u32 i : lost) { const auto [x, y] = place(i); printf("  lost %u at %d %d, %u vertices, look %llx, %s\n", i, x, y, g_placed[i].vertices, (unsigned long long)g_placed[i].looks[0], g_look_before.count(g_placed[i].looks[0]) ? "too far" : "never seen"); }
+    }
     for (u32 i : lost) if (distance(back[camera], g_placed[i]) < kTooFar) { back[i] = back[camera]; found.push_back(i); }
+    keep_together(back, from, camera, found);
     for (u32 i : found) for (int j = 0; j < 16; j++) f.motions[i].m[j] = (float)back[i][j];
 }
 // Where a point of a 4:3 view is found in the wider one. The game works out for 4:3 where to put what it marks in
@@ -742,9 +840,40 @@ void arrange_copies(float wide) {
 }
 // In a wider view, things drawn on the screen keep their shape: the panels in the corners stay there, marks stay
 // on what they mark. Only what covers the whole width (fades, bars, backgrounds) is stretched.
-void arrange_flat(float wide) {
+// Where the hero's helper tells what an enemy is, a green sheet covers the right half of the picture, and in it are the
+// enemy's figure, turning on itself, and its number. The figure stands in the world, before anything else in the list:
+// a wider view brings it nearer to the middle, and it goes back to its place in the sheet.
+bool arrange_figure(float wide) {
     Frame& f = g_frame_now;
+    bool sheet = false;
+    for (auto& s : f.steps) if (!s.effect && s.count == 6 && s.state.texturing == Texturing::Image && s.state.texture == 0xab912327ef5064d9) {
+        const Vertex* v = &f.vertices[s.first];
+        float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+        for (int k = 0; k < 6; k++) { x0 = std::min(x0, v[k].x); x1 = std::max(x1, v[k].x); y0 = std::min(y0, v[k].y); y1 = std::max(y1, v[k].y); }
+        sheet |= std::fabs(x0 - 320) < 2 && x1 > 638 && y0 < 2 && y1 > 280 && y1 < 340;
+    }
+    if (!sheet) return false;
+    for (auto& s : f.steps) {
+        if (s.effect || s.state.texturing == Texturing::None || !s.count || !f.vertices[s.first].motion) continue;
+        const u32 m = f.vertices[s.first].motion;
+        const Placed& p = g_placed[m];
+        const double x = p.m[3] / p.m[15], as_was = 320 + (x - 320) * wide;
+        if (as_was > 380 && as_was < 580 && s.count > 300) {
+            const float by = (float)(as_was - x);
+            for (Vertex& v : f.vertices) if (v.motion == m) v.x += by;
+            if (m < f.motions.size()) {                      // the same movement, seen from there
+                auto& d = f.motions[m].m;
+                for (int i = 0; i < 4; i++) d[i * 4 + 3] -= by * d[i * 4];
+                for (int j = 0; j < 4; j++) d[j] += by * d[12 + j];
+            }
+        }
+        break;
+    }
+    return true;
+}
+void arrange_flat(float wide) {    Frame& f = g_frame_now;
     arrange_copies(wide);
+    const bool identified = arrange_figure(wide);
     // The four corners of the frame round an enemy: they may come close to the panels.
     static const std::set<u64> marks = {0x1fb5ad96d606abfb, 0xb52c8291c2cf2ac4, 0xe1f6ace7002a8438, 0x3da70f31b90e0e14};
     struct Group { float x0, y0, x1, y1; };
@@ -752,6 +881,7 @@ void arrange_flat(float wide) {
     std::vector<s32> of(f.vertices.size() / 3, -1);
     auto movable = [&](const DrawState& s) { return s.target_width >= 640 && s.texturing <= Texturing::Image && s.depth != ~0u; };
     constexpr float gap = 14;
+    std::vector<u32> number;                                // of the enemy, in the green sheet
     bool talking = false;                                   // the bar for texts is there: no panels, all in the middle
     for (auto& s : f.steps) {
         if (s.effect || !movable(s.state)) continue;
@@ -772,11 +902,16 @@ void arrange_flat(float wide) {
             return same >= 2;
         };
         for (u32 a = from; a < to; a++) if (broad[a - from]) for (u32 b = a > from + 8 ? a - 8 : from; b < std::min(a + 9, to); b++)
-            if (!broad[b - from] && touch(a, b)) broad[b - from] = 1;        for (u32 t = s.first / 3; t < (s.first + s.count) / 3; t++) {
+            if (!broad[b - from] && touch(a, b)) broad[b - from] = 1;
+        for (u32 t = s.first / 3; t < (s.first + s.count) / 3; t++) {
             if (!g_flat[t]) continue;
             const Vertex* v = &f.vertices[t * 3];
             Group g{std::min({v[0].x, v[1].x, v[2].x}), std::min({v[0].y, v[1].y, v[2].y}), std::max({v[0].x, v[1].x, v[2].x}), std::max({v[0].y, v[1].y, v[2].y})};
             if (broad[t - from]) { talking |= g.y0 > 200 && g.y1 > 440 && s.state.texturing == Texturing::None; continue; }
+            if (identified && g.x0 > 318 && g.y1 < 318) {   // the sheet itself stays; what is written in it goes to its middle
+                if (s.state.texture == 0x9a6087e3238549d2) number.push_back(t);
+                if (s.state.texture == 0x9a6087e3238549d2 || g.x1 - g.x0 > 300) continue;
+            }
             s32 home = -1;
             for (s32 i = 0; i < (s32)groups.size(); i++) {
                 Group& o = groups[i];
@@ -793,6 +928,9 @@ void arrange_flat(float wide) {
             of[t] = home;
         }
     }
+    float left = 1e9f, right = -1e9f;
+    for (u32 t : number) for (int i = 0; i < 3; i++) { left = std::min(left, f.vertices[t * 3 + i].x); right = std::max(right, f.vertices[t * 3 + i].x); }
+    for (u32 t : number) for (int i = 0; i < 3; i++) { float& x = f.vertices[t * 3 + i].x; x = 480 + (x - (left + right) / 2) / wide; }
     for (u32 t = 0; t < of.size(); t++) {
         if (of[t] < 0) continue;
         const Group& g = groups[of[t]];
@@ -826,12 +964,23 @@ void finish_picture(u32 shown, float wide, float margin, double time) {
     bool panel = false;                                     // the base of the hero's panel, of the last level's too
     for (auto& step : f.steps) panel |= step.state.texture == 0xb2cef96d70e83021;
     g_playing = panel;
+    static const bool tell_marks = getenv("PK_MARKS");      // tests: where the frame round a target is
+    if (tell_marks) for (auto& step : f.steps) if (step.state.texture == 0x1fb5ad96d606abfb && step.count) { printf("target marked at %.0f %.0f, picture %llu\n", f.vertices[step.first].x, f.vertices[step.first].y, (unsigned long long)g_frames.load()); break; }
+    if (tell_marks) for (auto& step : f.steps) if (step.state.texture == kLettering) for (u32 i = step.first; i + 2 < step.first + step.count; i += 3) {
+        const Vertex* v = &f.vertices[i];
+        const float s = (v[0].s / v[0].q + v[1].s / v[1].q + v[2].s / v[2].q) / 3 * 256, t = (v[0].t / v[0].q + v[1].t / v[1].q + v[2].t / v[2].q) / 3 * 256;
+        const int cell = s > 38 && s < 72 && t > 2 && t < 34 ? 1 : s > 187 && s < 221 && t > 37 && t < 69 ? 2 : s > 189 && s < 219 && t > 3 && t < 33 ? 3 : 0;
+        static u64 last[4];
+        if (cell && g_frames > last[cell] + 40) printf("lettering cell %d at %.0f %.0f, picture %llu\n", cell, v[0].x, v[0].y, (unsigned long long)g_frames.load());
+        if (cell) last[cell] = g_frames;
+    }
     if (margin > 0) find_motions();
     else f.motions.assign(1, Motion{});
     if (f.wide != wide_before || margin != margin_before) f.still = true;
     if (f.wide > 1.001f) arrange_flat(f.wide);
     wide_before = f.wide; margin_before = margin;
     if (g_trace) fprintf(g_trace, "---- picture %llu ends, shown %x, %zu steps, wide %.2f%s\n", (unsigned long long)g_frames.load(), shown, f.steps.size(), f.wide, f.still ? ", still" : "");
+    for (Placed& p : g_placed) for (u32 k = 0; k < std::min(p.samples, 4u); k++) { p.at[k][0] = f.vertices[p.sample[k]].x; p.at[k][1] = f.vertices[p.sample[k]].y; }
     g_look_before.clear();
     for (u32 i = 1; i < g_placed.size(); i++) if (g_placed[i].vertices) for (u64 look : g_placed[i].looks) g_look_before[look].push_back(i);
     g_placed_before = std::move(g_placed);
@@ -900,12 +1049,15 @@ void scene_trace(const char* path) {
     g_trace = path ? fopen(path, "w") : nullptr;
     g_trace_index = 0;
 }
+bool scene_pixels(u32& w, u32& h, std::vector<u32>& rgba) { gfx_finish(); flush(); return render_pixels(g_saved, 448, w, h, rgba); }
+void scene_log_motions(bool on) { g_log_motions = on; }
 bool scene_save(const char* png) { gfx_finish(); flush(); return render_save(g_saved, 448, png); }
 u64 scene_shown() { return g_frames; }
 bool scene_playing() { return g_playing; }
 void scene_report() {
     if (g_pictures_moved + g_pictures_still) printf("  in between: %llu pictures, %llu without; objects recognised %llu, not %llu (no inverse %llu, never seen %llu, too far %llu)\n", (unsigned long long)g_pictures_moved,
         (unsigned long long)g_pictures_still, (unsigned long long)g_matched, (unsigned long long)g_unmatched, (unsigned long long)g_no_inverse, (unsigned long long)g_no_look, (unsigned long long)g_far);
+    if (g_kept_together) printf("  in between: %llu pieces kept with their body, up to %.0f pixels away otherwise, %llu not found by themselves\n", (unsigned long long)g_kept_together, g_apart_most, (unsigned long long)g_apart_lost);
     printf("  shown frames %llu, draw calls %llu, triangles %llu\n", (unsigned long long)g_frames.load(), (unsigned long long)g_draw_calls, (unsigned long long)g_triangles);
     printf("  display: mode %llx, sources %llx %llx, areas %llx %llx\n", (unsigned long long)g_display[0], (unsigned long long)g_display[7],
            (unsigned long long)g_display[9], (unsigned long long)g_display[8], (unsigned long long)g_display[10]);
