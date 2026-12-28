@@ -29,6 +29,8 @@ static void settings() {
     Settings again;
     again.load(f);
     check(again == s && t.find("volume_music = 1") != std::string::npos, "all entries are written and read back");
+    write_text(f, "vsync = 0\n# 1 gives the game's panels clean edges\nsharp_signs = 1\n# mine\nrumble = 1\n");
+    check(s.load(f) && s.problems.empty() && s.save(f) && read_text(f, t) && t.find("sharp_signs") == std::string::npos && t.find("1 gives") == std::string::npos && t.starts_with("vsync = 0\n# mine\nrumble = 1\n"), "a setting that is gone leaves the file, with its explanation");
     write_text(f, "render_scale = 2\nwindow_width = 1280\nwindow_height = 960\n");
     s.load(f);
     check(s.get("window_height") == "720" && s.get("render_scale") == "auto", "old standards are brought up to date");

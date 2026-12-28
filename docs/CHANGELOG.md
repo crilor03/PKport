@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21 - 2026-12-28
+
+- The larger, sharper panels, numbers, letters and menus of 0.20 are gone, with their setting. The game's signs look as before.
+- Launcher: the letters of PLAY and STOP are drawn as outlines and stay sharp at any size.
+
 ## 0.20 - 2026-12-28
 
 - The black outline of the characters goes all the way round, as on the console. The game makes it by copying the character's shape onto

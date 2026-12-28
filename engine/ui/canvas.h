@@ -41,6 +41,7 @@ public:
     bool picture(const std::string& name, Rect to, float alpha = 1, Rect part = {0, 0, 1, 1}, float radius = 0);
     void cover(const std::string& name, Rect to, float alpha, float radius = 0);     // fills, keeping proportions
     float title(const std::string& text, float x, float y, float size, Color c, Align a = Align::Left, float limit = 0);   // the game's capitals; returns the width
+    float letters(const std::string& text, float x, float y, float size, Color c, Align a = Align::Left, float limit = 0);   // the same capitals as outlines, sharp at any size; only those of a few words
     float text(const std::string& text, Rect r, float size, Color c, Align a = Align::Left, bool bold = false, bool one_line = false);   // returns the height
     float text_height(const std::string& text, float width, float size, bool bold = false);
     float text_width(const std::string& text, float size, bool bold = false);
@@ -59,6 +60,7 @@ private:
     std::filesystem::path art;
     std::map<std::string, ID2D1Bitmap*> pictures;
     std::map<unsigned, Glyph> glyphs;
+    std::map<char, ID2D1PathGeometry*> drawn;
     std::map<std::string, IDWriteTextFormat*> formats;
     std::string face = "Segoe UI";
     bool create();
@@ -69,5 +71,6 @@ private:
     IDWriteTextFormat* format(float size, bool bold);
     IDWriteTextLayout* layout(const std::string& t, float width, float height, float size, bool bold, Align a, bool one_line);
     void read_letters();
+    ID2D1PathGeometry* outline(char letter, float& width);
 };
 std::wstring wide(const std::string& utf8);

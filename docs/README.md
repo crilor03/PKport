@@ -3,7 +3,7 @@
 Unofficial, for personal use. The game's original program is translated ahead of time into a native 64-bit Windows program,
 with a Direct3D 11 renderer, its own sound, and a launcher. No emulator is used.
 
-**State: release candidate 0.20.** Everything is built and passes the automatic tests, but two things still need a person:
+**State: release candidate 0.21.** Everything is built and passes the automatic tests, but two things still need a person:
 playing the story from start to end, and a first unlock on the RetroAchievements site with a real account. See `VALIDATION.md`.
 
 ## Start
@@ -50,7 +50,6 @@ The launcher changes these. They are kept in `config\game.ini`:
 | `monitor`, `audio_device`, `controller` | Screen, sound output, controller |
 | `texture_filter` | `original`, `sharp` or `pixel` |
 | `view_distance` | How far away things keep moving, in times the console's distance; `0` is no limit |
-| `sharp_signs` | `1` gives panels, numbers and letters clean edges |
 | `tv_softness` | `1` mixes each line with the next, as the console does for televisions |
 | `camera`, `camera_speed`, `camera_invert` | `original` or `free`; speed and direction of the stick |
 | `button_prompts` | `auto`, `xbox`, `keyboard` or `console` |
@@ -65,8 +64,8 @@ The launcher changes these. They are kept in `config\game.ini`:
   some angles something unfinished may be seen. The words "PRESS START" on the title are a picture and stay as they are.
 - The console mixes each line of the picture with the next one, against the flicker of televisions. Here the picture is clear;
   SETTINGS, GRAPHICS, Television softness brings the console's look back.
-- Wider views, higher resolution, more than 60 pictures per second, distant movement and sharper signs are additions. With `4:3`,
-  `render_scale = 1`, `frame_rate = 60`, `view_distance = 1`, `sharp_signs = 0` and `tv_softness = 1` the picture is made as on the console.
+- Wider views, higher resolution, more than 60 pictures per second and distant movement are additions. With `4:3`,
+  `render_scale = 1`, `frame_rate = 60`, `view_distance = 1` and `tv_softness = 1` the picture is made as on the console.
 - Beyond 32:15 the picture gets bars: the engine leaves objects out further to the sides.
 
 Reverb is not a difference, although earlier versions of this page said so: the game never asks the console for it.

@@ -311,6 +311,79 @@ float Canvas::title(const std::string& t, float x, float y, float size, Color c,
     return total * z;
 }
 
+// --- the letters of the largest button -------------------------------------------------
+// The game's letters are 16 dots high and soften when they are made large. These are the same shapes as outlines, in dots
+// from the upper left corner of each; the third number is how far a corner is rounded. A letter is one or two outlines.
+namespace {
+struct Corner { float x, y, round; };
+struct Shape { char letter; float width; std::vector<std::vector<Corner>> lines; };
+constexpr float T = -0.46f, U = 1.73f, L = 13.74f, B = 16;      // top, lower edge of the upper bar, upper edge of the lower bar, bottom
+const std::vector<Shape>& shapes() {
+    static const std::vector<Shape> s = {
+        {'A', 20, {{{7.85f, T}, {12.14f, T}, {19.83f, B}, {14.24f, B}, {12.33f, 11.46f}, {5.04f, 11.46f}, {3.15f, B}, {0.31f, B}}, {{8.68f, 3.1f}, {11.41f, 9.27f}, {5.96f, 9.27f}}}},
+        {'C', 13, {{{0, T, 2.8f}, {13.1f, T}, {13.1f, U}, {5, U}, {5, L}, {13.1f, L}, {13.1f, B}, {0, B, 3.2f}}}},
+        {'E', 14, {{{0.54f, T}, {14.1f, T}, {14.1f, U}, {5.46f, U}, {5.46f, 6.54f}, {13.46f, 6.54f}, {13.46f, 8.73f}, {5.46f, 8.73f}, {5.46f, L}, {14.1f, L}, {14.1f, B}, {0.54f, B}}}},
+        {'F', 14, {{{0, T}, {13.53f, T}, {13.53f, U}, {5, U}, {5, 6.54f}, {12.85f, 6.54f}, {12.85f, 8.73f}, {5, 8.73f}, {5, B}, {0, B}}}},
+        {'G', 17, {{{0.54f, T, 2.8f}, {16.26f, T}, {16.26f, U}, {5.46f, U}, {5.46f, L}, {12.54f, L}, {12.54f, 8.26f}, {6.74f, 8.26f}, {6.74f, 6}, {17, 6}, {17, B}, {0.54f, B, 3.2f}}}},
+        {'I', 6, {{{0.74f, T}, {5.74f, T}, {5.74f, B}, {0.74f, B}}}},
+        {'L', 14, {{{0, T}, {5, T}, {5, L}, {13.55f, L}, {13.55f, B}, {0, B}}}},
+        {'M', 22, {{{0.27f, T}, {6.55f, T}, {11.35f, 11.5f}, {16.2f, T}, {22, T}, {22, B}, {17.54f, B}, {17.54f, 1.6f}, {11.75f, B}, {8.2f, B}, {2.46f, 1.5f}, {2.46f, B}, {0.27f, B}}}},
+        {'O', 17, {{{0, T, 2.8f}, {16.46f, T, 2.8f}, {16.46f, B, 3.2f}, {0, B, 3.2f}}, {{5, U}, {11.54f, U}, {11.54f, L}, {5, L}}}},
+        {'P', 17, {{{0.54f, T}, {17, T, 2.8f}, {17, 10, 3.2f}, {5.46f, 10}, {5.46f, B}, {0.54f, B}}, {{5.46f, U}, {12.54f, U}, {12.54f, 7.74f}, {5.46f, 7.74f}}}},
+        {'R', 17, {{{0.27f, T}, {16.46f, T, 2.8f}, {16.46f, 8.73f, 2.4f}, {13.95f, 8.73f}, {17.1f, B}, {11.85f, B}, {9.1f, 8.73f}, {5.26f, 8.73f}, {5.26f, B}, {0.27f, B}}, {{5.26f, U}, {12, U}, {12, 6.54f}, {5.26f, 6.54f}}}},
+        {'S', 15, {{{0, T, 2.8f}, {14.93f, T}, {14.93f, U}, {4.46f, U}, {4.46f, 4.95f}, {15.2f, 4.95f, 2.8f}, {15.2f, B, 2.8f}, {0.27f, B}, {0.27f, L}, {10.74f, L}, {10.74f, 9.73f}, {0, 9.73f, 2.4f}}}},
+        {'T', 16, {{{0.6f, T}, {15.4f, T}, {15.4f, U}, {10.46f, U}, {10.46f, B}, {5.54f, B}, {5.54f, U}, {0.6f, U}}}},
+        {'Y', 17, {{{-0.25f, T}, {5.3f, T}, {9.7f, 6.3f}, {14.17f, T}, {16.92f, T}, {10.73f, 8.65f}, {10.73f, B}, {5.74f, B}, {5.74f, 8.7f}}}}};
+    return s;
+}
+}
+ID2D1PathGeometry* Canvas::outline(char letter, float& width) {
+    for (auto& s : shapes()) if (s.letter == letter) {
+        width = s.width;
+        ID2D1PathGeometry*& g = drawn[letter];
+        if (g) return g;
+        ID2D1GeometrySink* to = nullptr;
+        if (FAILED(d2d->CreatePathGeometry(&g)) || FAILED(g->Open(&to))) return nullptr;
+        to->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+        for (auto& l : s.lines) {
+            const size_t n = l.size();
+            const auto towards = [](const Corner& a, const Corner& b, float d) { const float k = d / std::hypot(b.x - a.x, b.y - a.y); return D2D1_POINT_2F{a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k}; };
+            for (size_t i = 0; i < n; i++) {
+                const Corner &c = l[i], &before = l[(i + n - 1) % n], &after = l[(i + 1) % n];
+                const D2D1_POINT_2F in = towards(c, before, c.round), out = towards(c, after, c.round);
+                if (i) to->AddLine(in); else to->BeginFigure(in, D2D1_FIGURE_BEGIN_FILLED);
+                if (c.round > 0) to->AddQuadraticBezier(D2D1_QUADRATIC_BEZIER_SEGMENT{{c.x, c.y}, out});
+            }
+            to->EndFigure(D2D1_FIGURE_END_CLOSED);
+        }
+        to->Close();
+        to->Release();
+        return g;
+    }
+    return nullptr;
+}
+float Canvas::letters(const std::string& t, float x, float y, float size, Color c, Align a, float limit) {
+    float total = 0, one = 0;
+    for (char ch : t) { if (!outline(ch, one)) return title(t, x, y, size, c, a, limit); total += one + 2; }
+    float z = size / 16;
+    if (limit > 0 && total * z > limit) z = limit / total;
+    float at = a == Align::Center ? x - total * z / 2 : a == Align::Right ? x - total * z : x;
+    y += (size - 16 * z) / 2;
+    D2D1_MATRIX_3X2_F was;
+    rt->GetTransform(&was);
+    for (char ch : t) {
+        ID2D1PathGeometry* g = outline(ch, one);
+        D2D1_MATRIX_3X2_F m;
+        m._11 = z * was._11; m._12 = z * was._12; m._21 = z * was._21; m._22 = z * was._22;
+        m._31 = at * was._11 + y * was._21 + was._31; m._32 = at * was._12 + y * was._22 + was._32;
+        rt->SetTransform(m);
+        rt->FillGeometry(g, brush(c));
+        at += (one + 2) * z;
+    }
+    rt->SetTransform(was);
+    return total * z;
+}
+
 // --- ordinary text -------------------------------------------------------------------
 IDWriteTextFormat* Canvas::format(float size, bool bold) {
     char key[40];

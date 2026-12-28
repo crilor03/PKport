@@ -318,7 +318,6 @@ int main(int argc, char** argv) {
         scene_prompts(1, places, std::move(px));
         scene_prompt_set(1);
     }
-    if (getenv("PK_SIGNS")) scene_sharp_signs(true);
     if (const char* d = getenv("PK_DISTANCE")) world_distance((float)atof(d));
     if (const char* b = getenv("PK_BUTTONS")) {             // 1 Xbox, 2 keyboard, 3 keyboard and mouse: the pictures the game shows, with the standard keys
         pk::Settings standard;

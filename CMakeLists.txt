@@ -52,7 +52,7 @@ target_link_options(core_test PRIVATE -static)
 
 add_library(pk_runtime OBJECT engine/guest/runtime.cpp engine/guest/kernel.cpp engine/guest/services.cpp
   engine/guest/memcard.cpp engine/guest/mod_layer.cpp engine/guest/pad.cpp engine/guest/camera.cpp engine/guest/skip.cpp engine/guest/words.cpp engine/guest/sound.cpp
-  engine/gfx/frontend.cpp engine/gfx/scene.cpp engine/gfx/sharpen.cpp engine/gfx/render_d3d11.cpp engine/media/mpeg2.cpp engine/media/player.cpp "${PK_GENERATED}/vu_programs.cpp")
+  engine/gfx/frontend.cpp engine/gfx/scene.cpp engine/gfx/render_d3d11.cpp engine/media/mpeg2.cpp engine/media/player.cpp "${PK_GENERATED}/vu_programs.cpp")
 target_include_directories(pk_runtime PUBLIC engine/gfx engine/media)
 target_link_libraries(pk_runtime PUBLIC pk_game pk_core d3d11 dxgi d3dcompiler dxguid winmm)
 target_compile_options(pk_runtime PRIVATE -O2 -Wall -msse4.1 -fno-strict-aliasing)

@@ -297,7 +297,6 @@ const std::vector<SettingInfo>& Settings::all() {
         {"render_scale", "auto", "auto matches the window; or 0.5 to 8 times the console's 640x448 (above the window's size it smooths edges)"},
         {"texture_filter", "original", "original, sharp (clearer at a distance and at an angle) or pixel"},
         {"view_distance", "4", "how far away coins and other things keep moving, in times the console's distance; 0 is no limit"},
-        {"sharp_signs", "1", "1 gives the game's panels, numbers and letters clean edges; 0 leaves them as on the console"},
         {"tv_softness", "0", "1 mixes each line with the next one, as the console does for televisions"},
         {"window_width", "1280", ""}, {"window_height", "720", ""},
         {"fullscreen", "0", "1 fills the screen without a border"},
@@ -342,6 +341,7 @@ bool split(const std::string& line, std::string& k, std::string& v) {
     return !k.empty();
 }
 }
+static const char* const kGone = "sharp_signs";      // a setting of 0.20 only: no complaint about it, and save takes it out
 void Settings::reset() { values.clear(); for (auto& i : all()) values[i.key] = i.standard; }
 std::string Settings::get(const std::string& key) const { auto it = values.find(key); return it == values.end() ? "" : it->second; }
 bool Settings::operator==(const Settings& o) const { return values == o.values; }
@@ -355,7 +355,8 @@ bool Settings::load(const fs::path& file) {
         size_t end = std::min(text.find('\n', at), text.size());
         std::string k, v;
         if (split(text.substr(at, end - at), k, v)) {
-            if (!values.count(k)) problems.push_back("unknown entry '" + k + "'");
+            if (k == kGone) {}
+            else if (!values.count(k)) problems.push_back("unknown entry '" + k + "'");
             else if (!v.empty()) { values[k] = v; seen[k]++; }
         }
         at = end + 1;
@@ -374,6 +375,12 @@ bool Settings::save(const fs::path& file) const {
     for (size_t at = 0; at < old.size();) {
         size_t end = std::min(old.find('\n', at), old.size());
         std::string line = old.substr(at, end - at), k, v;
+        if (split(line, k, v) && k == kGone) {
+            const size_t above = out.rfind('\n', out.size() < 2 ? 0 : out.size() - 2), start = above == std::string::npos ? 0 : above + 1;
+            if (out.compare(start, 9, "# 1 gives") == 0) out.erase(start);      // its explanation
+            at = end + 1;
+            continue;
+        }
         if (split(line, k, v) && values.count(k)) {
             if (seen[k]++) { at = end + 1; continue; }          // written twice: one is enough
             if (v != values.at(k)) line = k + " = " + values.at(k);

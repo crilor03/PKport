@@ -23,7 +23,6 @@ user's CHD -> extract_disc.py -> code_survey.py -> recompile.py     -> C++ -> cl
 | `engine/guest/overrides.txt` | Original library functions replaced by native ones |
 | `engine/gfx/frontend.cpp` | Reads the game's vertex and drawing lists, runs the translated vertex programs |
 | `engine/gfx/scene.cpp` | Turns drawing packets into textures, state and triangles |
-| `engine/gfx/sharpen.cpp` | Makes signs, letters and panels larger with clean edges |
 | `engine/gfx/render_d3d11.cpp` | Direct3D 11 renderer. Knows nothing about the console |
 | `engine/media/` | MPEG-2 decoder and video player, written for this project |
 | `engine/app/main.cpp` | The game window: SDL3 for window, input and sound output |

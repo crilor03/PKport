@@ -330,9 +330,8 @@ int main(int, char**) {
     options.filter = g_set.get("texture_filter") == "sharp" ? TextureFilter::Sharp : g_set.get("texture_filter") == "pixel" ? TextureFilter::Pixel : TextureFilter::Original;
     printf("picture: window %dx%d, screen %.1f Hz, %.1f pictures per second wanted%s\n", width, height, screen_rate(), options.rate, options.blend_lines ? ", lines mixed" : "");
     if (!render_open(handle, (u32)width, (u32)height, options)) return refuse("Direct3D 11 could not be started. See logs/game.log.");
-    scene_sharp_signs(g_set.on("sharp_signs"));
     world_distance(g_set.number("view_distance") <= 0 ? 0 : limited("view_distance", 1, 100));
-    printf("picture: things move up to %s, signs %s\n", g_set.number("view_distance") <= 0 ? "any distance" : (g_set.get("view_distance") + " times the console's distance").c_str(), g_set.on("sharp_signs") ? "with clean edges" : "as on the console");
+    printf("picture: things move up to %s\n", g_set.number("view_distance") <= 0 ? "any distance" : (g_set.get("view_distance") + " times the console's distance").c_str());
 
     SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};
     if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {

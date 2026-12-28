@@ -60,7 +60,7 @@ repeatable. `bot:<number>` in place of the buttons is an automatic player. `PK_D
 `PK_END` ends the run after a picture, `PK_CAMERA` and `PK_CAMERA_FROM` use the free camera, `PK_WHERE` and `PK_HUD` print where the hero
 is and when scenes run, `PK_NOTES` prints changes of the game's progress in memory, `PK_JUDGE` judges achievements in a folder, `PK_MARKS`
 prints where a target and buttons are, `PK_BUTTONS` (1 Xbox, 2 keyboard, 3 with the mouse) shows the player's buttons, `PK_WORDS` changes only the texts, `PK_CHECK` lists places where a picture moved back is not the one before, `PK_HURRY` runs scenes ahead.
-`PK_DISTANCE` and `PK_SIGNS` are the settings of the same meaning, `PK_PUSH` adds short pushes of the right stick or of buttons to `PK_STICK`,
+`PK_DISTANCE` is the setting `view_distance`, `PK_PUSH` adds short pushes of the right stick or of buttons to `PK_STICK`,
 `PK_TARGET` prints who is aimed at, `PK_POSES` prints movements left out in scenes, `PK_AS_WRITTEN` leaves none out.
 
 The programs' icon is made from `assets\processed\launcher\medal.png` when that is there (`tools\scripts\make_icon.ps1`), into `build\pk.ico`.

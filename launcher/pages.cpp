@@ -106,7 +106,8 @@ void App::play_corner() {
     const Color ink = !can && !halt ? soft.fade(0.6f) : mix(white, yellow, std::max(k, 0.0f));
     std::string word = tr("PLAY", "GIOCA");
     if (running()) word = tr("STOP", "FERMA");
-    const float tw = head(word, r.x + bw / 2 + 22, r.y + bh / 2 - (running() ? 28.0f : 21.0f), running() ? 38.0f : 42.0f, ink, Align::Center, 260);
+    ui.said += word + "\n";
+    const float tw = c.letters(word, r.x + bw / 2 + 22, r.y + bh / 2 - (running() ? 28.0f : 21.0f), running() ? 38.0f : 42.0f, ink, Align::Center, 260);
     if (running()) {                                // turning dots
         const char* state = stopping > 0 ? tr("The game is closing", "Il gioco si sta chiudendo") : status.state == "running" ? tr("The game is running", "Il gioco è in corso") : tr("The game is starting", "Il gioco si sta avviando");
         body(state, {r.x + 84, r.y + bh / 2 + 18, bw - 100, 22}, 15, soft, Align::Center, true, true);
@@ -513,7 +514,6 @@ void App::setting_rows(Rect r) {
         pick("render_scale", tr("Detail", "Dettaglio"), tr("Times the console's 640 × 448", "Volte la risoluzione della console, 640 × 448"), {{"auto", tr("As the window", "Come la finestra")}, {"1", tr("1× (as the console)", "1× (come la console)")}, {"2", "2×"}, {"3", "3×"}, {"4", "4×"}, {"6", "6×"}, {"8", "8×"}});
         pick("texture_filter", tr("Textures", "Texture"), tr("Clearer keeps distant surfaces sharp", "Più nitide anche in lontananza"), {{"original", tr("As the console", "Come la console")}, {"sharp", tr("Clearer", "Più nitide")}, {"pixel", tr("Visible pixels", "Pixel visibili")}});
         pick("view_distance", tr("Render distance", "Distanza di rendering"), tr("How far away coins and objects keep moving", "Fin dove monete e oggetti continuano a muoversi"), {{"1", tr("As the console", "Come la console")}, {"2", tr("2× farther", "2× più lontano")}, {"4", tr("4× farther", "4× più lontano")}, {"0", tr("No limit", "Senza limite")}});
-        flag("sharp_signs", tr("Sharper signs and text", "Scritte e pannelli più nitidi"), tr("Panels, numbers and letters with clean edges", "Pannelli, numeri e lettere dai bordi puliti"));
         flag("tv_softness", tr("Television softness", "Morbidezza da televisore"), tr("The console mixes each line with the next", "La console mescola ogni riga con la successiva"));
         flag("videos", tr("Films", "Filmati"), tr("Off skips the opening and closing films", "No salta i filmati iniziali e finali"));
     } else if (tab == 7) {

@@ -3,11 +3,8 @@
 #include "image.h"
 #include "render.h"
 #include "scene.h"
-#include "sharpen.h"
 
 #include <algorithm>
-#include <chrono>
-#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -91,30 +88,6 @@ static void outlined(Packet& p) {
     p.set(0x4c, kPicture | kNoAlpha); p.set(0x42, 0x80000000a8); p.set(6, kFromShape); p.set(0x47, 0x3c3c5); p.set(0, 0x156); piece(0, 0);
     p.set(0x4c, kPicture); p.set(0x47, 1 << 16 | 1 << 17);
 }
-static void larger() {                          // the upscaler for signs
-    std::vector<u32> px(32 * 32);
-    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) px[(size_t)y * 32 + (size_t)x] = std::hypot(x - 15.5f, y - 15.5f) < 10 ? 0x8000ff20 : 0x80200000;      // a disc in steps
-    const std::vector<u32> big = sharpen(px.data(), 32, 32, 4);
-    int inside = 0, outside = 0, between = 0, strange = 0;
-    float least = 99, most = 0;
-    for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
-        const u32 v = big[(size_t)y * 128 + (size_t)x];
-        const int g = (int)(v >> 8 & 255);
-        const float r = std::hypot((float)x - 63.5f, (float)y - 63.5f) / 4;
-        strange += v >> 24 != 128 || (int)(v & 255) > 34 || (int)(v >> 16 & 255) > 34;
-        if (g > 250) inside++; else if (g < 5) outside++; else between++;
-        if (g > 127) most = std::max(most, r); else least = std::min(least, r);
-    }
-    printf("disc of radius 10: edge between %.2f and %.2f, %d points in between of %d\n", least, most, between, 128 * 128);
-    check("the disc is rounder than its steps", most - least < 0.9f && least > 9.2f && most < 10.6f);
-    check("its edge is narrow, and no strange colours", between < 1100 && inside > 3500 && outside > 9000 && !strange);
-    std::vector<u32> sheet(256 * 256, 0x80336699);
-    const auto t = std::chrono::steady_clock::now();
-    const std::vector<u32> same = sharpen(sheet.data(), 256, 256, 4);
-    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
-    check("an even sheet stays as it is", std::all_of(same.begin(), same.end(), [](u32 v) { return v == 0x80336699; }));
-    printf("256 x 256 made larger in %.0f ms\n", ms);
-}
 
 int main(int argc, char** argv) {
     if (argc < 2) return 1;
@@ -168,7 +141,6 @@ int main(int argc, char** argv) {
         check("an outline on all four sides", black(249.5f, 320) && black(290.5f, 320) && black(270, 299.5f) && black(270, 340.5f));
         check("about one of the console's pixels wide", grey(247.5f, 320) && grey(292.5f, 320) && grey(270, 297.5f) && grey(270, 342.5f));
         check("what it surrounds stays", pixel(251, 320, 8) == 255 && pixel(289, 320, 8) == 255 && pixel(270, 301, 8) == 255 && pixel(270, 339, 8) == 255);
-        larger();
         check("joined lines", bright(102, 200, 0) > 150 && bright(198, 200, 8) > 150 && bright(150, 200, 0) > 60 && bright(150, 200, 8) > 60 && bright(200, 250, 8) > 150);
     }
     // Half of the block's first line shows up in the line above it, and its last line is mixed with the black below.
