@@ -13,7 +13,8 @@
 
 namespace pk::ra {
 namespace {
-enum Kind { Clear, Bits, AtLeast, Rescued, RescuedAll };
+enum Kind { Clear, Bits, AtLeast, Rescued, RescuedAll,
+            RescuedIn, AllBits, NoStation, Unhurt };            // only in rules for the site's list
 struct Goal {
     uint32_t id, points;
     const char *title, *title_it, *text, *text_it, *picture;
@@ -59,6 +60,20 @@ constexpr Goal kGoals[] = {
     {32, 25, "The Way Up", "La via per salire", "Free 40 scientists, as many as the way to the Mothership takes.", "Libera 40 scienziati, quanti ne servono per l'Astronave madre.", "art:boss6:0.87:0.8:0.1:0.18", Rescued, 0, 40},
     {33, 50, "Full House", "Tutti a casa", "Free all 60 scientists.", "Libera tutti e 60 gli scienziati.", "art:title:0.34:0.3:0.6:0.6", Rescued, 0, 60},
 };
+// The site's achievements, by their numbers there, and what this project looks at to judge them. Names and descriptions
+// are not here: they come from the page the player saved. Two are about a whole level without a teleport station and
+// before the stolen outfit, one is about the last fight without a scratch.
+struct Rule { uint32_t id; Kind kind; uint32_t at, value; };
+constexpr Rule kRules[] = {
+    {504188, Clear, 1, 0}, {504189, Clear, 2, 0}, {504190, Clear, 3, 0}, {504191, Clear, 4, 0}, {504192, Clear, 5, 0}, {504193, Clear, 6, 0}, {504194, Clear, 7, 0},
+    {504195, Bits, kMore, 0x80}, {504196, Clear, 9, 0}, {504197, Clear, 10, 0}, {504198, Clear, 11, 0}, {504199, Bits, kLast, 0x02}, {504200, Bits, kLast, 0x08},
+    {504201, Rescued, 0, 40}, {504202, Rescued, 0, 60},
+    {506108, Bits, kSkills, 0x10}, {506109, Bits, kSkills, 0x20}, {506110, Bits, kSkills, 0x40}, {506111, Bits, kSkills, 0x80}, {506112, AllBits, kArmour, 0x18}, {506113, Bits, kMet, 0x01}, {506114, Bits, kMet, 0x02},
+    {519481, RescuedIn, 0, 6}, {519482, RescuedIn, 1, 6}, {519483, RescuedIn, 2, 6}, {519484, RescuedIn, 3, 6}, {519485, RescuedIn, 4, 6}, {519486, RescuedIn, 5, 6}, {519487, RescuedIn, 6, 6}, {519488, RescuedIn, 7, 6},
+    {519489, RescuedIn, 8, 6}, {519490, RescuedIn, 9, 6},
+    {522123, Unhurt, 0, 0}, {540219, NoStation, 5, 0}, {540220, NoStation, 10, 0},
+};
+constexpr uint32_t kStation = 0xd02d8c, kHealth = 0xcd3d7d;     // the last station used in this level, 0 for none; the hero's
 constexpr int kSteady = 20;                                 // pictures a condition holds before it counts: no half-loaded memory
 
 Json one_json(const std::map<uint32_t, Here::One>& m) {
@@ -121,13 +136,18 @@ struct Judge::Inner {
     uint32_t level = 0, highest = 0;
     bool dirty = false, over = false;
     int pictures = 0, wait = 0;
-    std::vector<const Goal*> together;                      // unlocked in the same moment: a saved game was loaded
+    struct Won { std::string title, text, badge; uint32_t points; };
+    std::vector<Won> together;                              // unlocked in the same moment: a saved game was loaded
+    std::map<uint32_t, int> steady_site;
+    bool station = false, hurt = false;                     // in this try at the level; in this try at the last fight
+    int left = 0;                                           // pictures since the game forgot the station
+    uint8_t health = 0;
 
     uint8_t byte(uint32_t a) const { uint8_t b = 0; read(a, &b, 1); return b; }
     uint32_t word(uint32_t a) const { uint32_t w = 0; read(a, (uint8_t*)&w, 4); return w; }
     uint64_t rescued() const { return (word(kScientists) | (uint64_t)word(kScientists + 4) << 32) & ((1ull << kRescues) - 1); }
 
-    bool met(const Goal& g, uint32_t& have) const {
+    template <class G> bool met(const G& g, uint32_t& have) const {
         const uint64_t saved = rescued();
         have = 0;
         switch (g.kind) {
@@ -136,6 +156,10 @@ struct Judge::Inner {
             case AtLeast: have = std::min<uint32_t>(byte(g.at), g.value); return byte(g.at) >= g.value && byte(g.at) <= 3;
             case Rescued: have = std::min<uint32_t>((uint32_t)std::popcount(saved), g.value); return have >= g.value;
             case RescuedAll: for (uint32_t l = 0; l < kRescues / 6; l++) have = std::max<uint32_t>(have, (uint32_t)std::popcount(saved >> l * 6 & 63)); return have >= 6;
+            case RescuedIn: have = (uint32_t)std::popcount(saved >> g.at * 6 & 63); return have >= 6;
+            case AllBits: return (byte(g.at) & g.value) == g.value;
+            case NoStation: return level == g.at && byte(kClear) & 1 && !station && !(byte(kMet) & 0x02);
+            case Unhurt: return level == kLastLevel && byte(kLast) & 0x08 && !hurt;
         }
         return false;
     }
@@ -160,7 +184,42 @@ struct Judge::Inner {
         printf("achievements: judging %d of the site's on this computer, without a connection%s\n", n, bad ? "; some conditions could not be read" : "");
     }
     void stop_runtime() { if (runtime) { rc_runtime_destroy(runtime.get()); runtime.reset(); } }
+    // What has to be remembered between pictures.
+    void watch() {
+        const bool now = word(kStation) != 0;
+        if (now) { station = true; left = 0; }
+        else if (station && ++left > 900 && !(byte(kClear) & 1)) station = false;       // the game forgets it a moment before the end of the level; or the level was begun again
+        const uint8_t h = byte(kHealth);
+        if (h < health) hurt = h != 0;                      // at 0 the fight begins again, and with it the next try
+        if (h && !health) hurt = false;
+        health = h;
+    }
+    void judge_rules() {
+        for (const Rule& r : kRules) {
+            const Item* i = nullptr;
+            for (auto& x : site.items) if (x.id == r.id && x.conditions.empty()) i = &x;
+            Here::One& o = here.site[r.id];
+            if (!i || o.when || i->unlocked) continue;
+            uint32_t have = 0;
+            int& s = steady_site[r.id];
+            s = met(r, have) ? s + 1 : 0;
+            if (s >= kSteady) {
+                o = {(int64_t)time(nullptr), "", 0};
+                dirty = true;
+                printf("achievements: unlocked %u '%s' on this computer, level %u\n", r.id, i->title.c_str(), level);
+                fflush(stdout);
+                win({i->title, i->text, i->badge, i->points});
+            } else if (have && r.value > 1) {
+                const std::string p = std::to_string(have) + "/" + std::to_string(r.value);
+                if (o.progress != p) { o.progress = p; o.percent = 100.0f * (float)have / (float)r.value; dirty = true; }
+            }
+        }
+    }
+    void win(const Won& w) { together.push_back(w); if (!wait) wait = 6; }
     void judge_site() {
+        bool any = false;
+        for (auto& i : site.items) any |= !i.conditions.empty();
+        if (!any) return;
         if (!runtime) start_runtime();
         current() = this;
         rc_runtime_do_frame(runtime.get(), [](const rc_runtime_event_t* e) {
@@ -176,10 +235,11 @@ struct Judge::Inner {
             if (here.site[i.id].progress != p) { here.site[i.id] = {0, p, 100.0f * (float)std::min(value, target) / (float)target}; dirty = true; }
         }
     }
-    void judge_own() {
+    void judge_own(bool session_active) {
         const uint32_t now = word(kLevel);
-        if (now < 1 || now > kLastLevel) { memset(steady, 0, sizeof steady); level = highest = 0; return; }      // the menu, or nothing loaded yet
-        if (now != level) { level = now; memset(steady, 0, sizeof steady); }
+        if (now < 1 || now > kLastLevel) { memset(steady, 0, sizeof steady); steady_site.clear(); level = highest = 0; station = hurt = false; return; }      // the menu, or nothing loaded yet
+        if (now != level) { level = now; memset(steady, 0, sizeof steady); steady_site.clear(); station = hurt = false; health = 0; }
+        watch();
         highest = std::max(highest, level);
         for (size_t n = 0; n < std::size(kGoals); n++) {
             const Goal& g = kGoals[n];
@@ -191,8 +251,7 @@ struct Judge::Inner {
             if (steady[n] >= kSteady) {
                 o = {(int64_t)time(nullptr), "", 0};
                 dirty = true;
-                together.push_back(&g);
-                if (!wait) wait = 6;
+                if (site.items.empty()) win({italian ? g.title_it : g.title, italian ? g.text_it : g.text, g.picture, g.points});
                 printf("achievements: unlocked '%s' on this computer, level %u\n", g.title, level);
                 fflush(stdout);
             } else if (have && g.value > 1) {
@@ -200,13 +259,11 @@ struct Judge::Inner {
                 if (g.kind != AtLeast && o.progress != p) { o.progress = p; o.percent = 100.0f * (float)have / (float)g.value; dirty = true; }
             }
         }
+        if (!session_active) judge_rules();
         if (!wait || --wait) return;
         // Many at once were earned before: they come from a saved game, and one message is enough.
-        if (site.items.empty()) {
-            if (together.size() > 3) popup({Popup::Info, "PK", "earlier " + std::to_string(together.size()), "", 0});
-            else for (const Goal* g : together) popup({Popup::Unlock, italian ? g->title_it : g->title, italian ? g->text_it : g->text, g->picture, g->points});
-        }
-        together.clear();
+        if (together.size() > 3) popup({Popup::Info, "PK", "earlier " + std::to_string(together.size()), "", 0});
+        else for (const Won& w : together) popup({Popup::Unlock, w.title, w.text, w.badge, w.points});        together.clear();
     }
 };
 
@@ -214,12 +271,13 @@ Judge::Judge(fs::path root, Read read, std::function<void(const Popup&)> popup, 
     in->root = std::move(root); in->read = read; in->popup = std::move(popup); in->italian = italian;
     in->here = load_here(in->root);
     if (Known k; load_known(in->root, k)) in->site = k;
-    printf("achievements: %d of %d unlocked on this computer\n", own_list(in->here, false).unlocked(), (int)std::size(kGoals));
+    if (in->site.items.empty()) printf("achievements: %d of %d unlocked on this computer\n", own_list(in->here, false).unlocked(), (int)std::size(kGoals));
+    else { Known k = in->site; add_here(k, in->here); printf("achievements: %d of the site's %d unlocked, on this computer or there\n", k.unlocked(), (int)k.items.size()); }
 }
 void Judge::frame(bool session_active) {
     if (in->over) return;
     in->pictures++;
-    in->judge_own();
+    in->judge_own(session_active);
     if (session_active) in->stop_runtime();
     else if (!in->site.items.empty()) in->judge_site();
     if (in->dirty && in->pictures % 30 == 0) { in->dirty = false; save_here(in->root, in->here); }

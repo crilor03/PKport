@@ -15,8 +15,20 @@ void App::read_achievements() {
     account_known = pk::ra::load_account(root, account);
     account.token.clear();
     known = {};
-    if (pk::ra::load_known(root, known) && account_known && known.user != account.user) for (auto& i : known.items) { i.unlocked = false; i.when = 0; i.progress.clear(); }
+    // The site's list: heard after a login, or taken from its page if the player has saved that.
+    if (!pk::ra::load_known(root, known) || known.items.empty()) { if (pk::ra::import_page(root)) pk::ra::load_known(root, known); }
+    if (account_known && known.user != account.user) for (auto& i : known.items) { i.unlocked = false; i.when = 0; i.progress.clear(); }
     read_here();
+}
+// Both pictures of each, grey and coloured, are asked for once and kept; nothing waits for them.
+void App::get_pictures() {
+    if (known.items.empty() || (pictures && !*pictures)) return;
+    std::error_code e;
+    bool missing = false;
+    for (auto& i : known.items) for (auto* url : {&i.badge, &i.badge_locked}) missing |= !url->empty() && !fs::exists(pk::ra::badge_file(root, *url), e);
+    if (!missing) return;
+    pictures = std::make_shared<std::atomic<bool>>(false);
+    std::thread([done = pictures, r = root, k = known] { pk::ra::fetch_pictures(r, k, [] { return false; }); *done = true; }).detach();
 }
 void App::read_here() {
     here = pk::ra::load_here(root);
@@ -68,7 +80,7 @@ void App::log_in() {
         std::string m;
         const Result r = pk::ra::login(root, user, *secret, m);
         return [this, r, m] {
-            if (r == Result::Ok) { read_achievements(); ra_user.clear(); ui.focus.clear(); ra_form = ra_own = false; synchronise(); return; }
+            if (r == Result::Ok) { read_achievements(); ra_user.clear(); ui.focus.clear(); ra_form = false; synchronise(); return; }
             ra_note_bad = true;
             ra_note = r == Result::NoConnection ? tr("RetroAchievements cannot be reached now. Check the connection and try again.", "Ora RetroAchievements non è raggiungibile. Controlla la connessione e riprova.") : m;
             transcript += ra_note + "\n";
@@ -88,7 +100,7 @@ void App::achievements() {
         login_form(in);
         return;
     }
-    const bool both = !known.items.empty(), site = both && !ra_own;
+    const bool site = !known.items.empty();
     const pk::ra::Known& shown = site ? known : own;
     const bool asking = sync && sync->stage < 1;
     float x = right;
@@ -100,7 +112,6 @@ void App::achievements() {
     } else if (ui.button("ra:connect", {x -= 150, r.y, 150, 40}, tr("CONNECT", "COLLEGA"), !running(), blue)) { ra_form = true; ra_note.clear(); return; }
     const char* filters[] = {tr("All", "Tutti"), tr("Locked", "Da sbloccare"), tr("Unlocked", "Sbloccati")};
     if (int d = ui.stepper("ra:filter", {x -= 200, r.y, 190, 40}, filters[ra_filter])) ra_filter = (ra_filter + d + 3) % 3;
-    if (both && ui.stepper("ra:list", {x -= 230, r.y, 220, 40}, site ? "RetroAchievements" : tr("This computer", "Questo computer"))) ra_own = !ra_own;
     if (account_known) body(account.user, {r.x + 240, r.y, x - 16 - r.x - 240, 40}, 17, bright, Align::Right, true, true);
     // how far
     const int n = (int)shown.items.size(), got = shown.unlocked();
@@ -120,8 +131,7 @@ void App::achievements() {
         bad = running() && !saved.on("achievements");
         line = bad ? tr("Achievements are switched off in the settings.", "Gli obiettivi sono spenti nelle impostazioni.")
              : running() ? tr("The game is running: achievements unlock by themselves while you play.", "Il gioco è in esecuzione: gli obiettivi si sbloccano da soli mentre giochi.")
-             : site ? tr("The site's list, judged and kept on this computer. CONNECT sends new unlocks to your account.", "L'elenco del sito, valutato e conservato su questo computer. COLLEGA invia i nuovi sblocchi al tuo account.")
-             : both ? tr("This computer's own list.", "L'elenco proprio di questo computer.")
+             : site ? tr("The list of RetroAchievements, judged and kept on this computer. CONNECT is only for having them on your profile there.", "L'elenco di RetroAchievements, valutato e conservato su questo computer. COLLEGA serve solo per averli anche sul tuo profilo.")
              : tr("No account needed. With CONNECT, once, the site's own list and pictures are shown here instead.", "Non serve un account. Con COLLEGA, una volta sola, qui appaiono l'elenco e le immagini del sito.");
     } else if (running()) {
         const std::string& s = playing.state;

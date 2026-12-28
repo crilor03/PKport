@@ -41,7 +41,7 @@ try {
         if (-not $NoGame -and -not $other) {
             $lines += @('click play', 'wait The game is running', 'wait Connected', 'pause 4000', 'start', 'pause 2000', 'start', 'pause 6000', 'start', 'pause 24000', "shot $dir/while_playing.png", 'close', 'wait Welcome back.', 'wait 4 of 5', "shot $dir/list_after.png")
         }
-        $lines += @('click ra:filter>', 'see Locked', "shot $dir/locked.png", 'click ra:refresh', 'pause 800', 'click ra:logout', 'see Log out?', 'click dialog1', 'click ra:logout', 'click dialog0', 'wait CONNECT', 'click ra:filter>', 'click ra:filter>', 'wait First steps', "shot $dir/logged_out.png", 'click ra:list>', 'wait Lab Work', 'click ra:connect', 'see LOG IN', 'click ra:back', 'see Lab Work')
+        $lines += @('click ra:filter>', 'see Locked', "shot $dir/locked.png", 'click ra:refresh', 'pause 800', 'click ra:logout', 'see Log out?', 'click dialog1', 'click ra:logout', 'click dialog0', 'wait CONNECT', 'click ra:filter>', 'click ra:filter>', 'wait First steps', "shot $dir/logged_out.png", 'click ra:connect', 'see LOG IN', 'click ra:back', 'see First steps')
         [IO.File]::WriteAllText("$root\$dir\launcher.txt", ($lines -join "`n"), $u)
         $launcher = Start-Process build\dev\pk_launcher_dev.exe -ArgumentList '--root', $rb, '--test', "$dir\launcher.txt" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$dir\launcher.log"
         $null = $launcher.Handle
@@ -63,6 +63,25 @@ try {
         Check 'without account and connection the site''s conditions unlock on this computer, in order' ($said -match "(?s)unlocked 9002 [^\n]*on this computer.*unlocked 9003 .*unlocked 9004 " -and $said -notmatch 'unlocked 900[15] ')
         $kept = Get-Content "$rc\config\achievements.json" -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
         Check 'and are kept there' (@($kept.site | Where-Object { $_.when -gt 0 }).Count -eq 3)
+    }
+    if (-not $RulesOnly) {
+        # the site's page, saved by the player: an invented one, with its grey pictures; the coloured ones come from the server
+        $rd = New-Root 'page'; $roots += $rd
+        $saved = "$rd\reference\achievements\Invented game_files"
+        New-Item -ItemType Directory -Force $saved | Out-Null
+        $grey = Get-ChildItem "$rb\cache\achievements\badges\*.png" | Select-Object -First 1
+        $two = foreach ($n in 1, 2) { Copy-Item $grey.FullName "$saved\7770${n}_lock.png"; "{`"badgeLockedUrl`":`"$($b.at -replace '/', '\/')\/Badge\/7770${n}_lock.png`",`"badgeUnlockedUrl`":`"$($b.at -replace '/', '\/')\/Badge\/7770$n.png`",`"id`":50418$(7 + $n),`"title`":`"Invented $n`",`"description`":`"Clear something`",`"points`":5}" }
+        [IO.File]::WriteAllText("$rd\reference\achievements\Invented game.html", "<html><body><script data-page=`"app`" type=`"application/json`">{`"component`":`"x`",`"props`":{`"game`":{`"title`":`"Invented game`",`"gameAchievementSets`":[{`"achievementSet`":{`"achievements`":[$($two -join ',')]}}]}}}</script></body></html>", $u)
+        [IO.File]::WriteAllText("$rd\config\achievements.json", '{"own":[],"site":[{"id":504188,"when":1766800000,"progress":"","percent":0}]}', $u)
+        [IO.File]::WriteAllText("$root\$dir\page.txt", ("click nav:achievements`nwait Invented 1`nsee Invented 2`nsee 1 of 2`npause 2500`nshot $dir/page.png"), $u)
+        $env:PK_RA_HOST = $b.at
+        $page = Start-Process build\dev\pk_launcher_dev.exe -ArgumentList '--root', $rd, '--test', "$dir\page.txt" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$dir\page.log"
+        $null = $page.Handle
+        Remove-Item Env:PK_RA_HOST
+        $page | Wait-Process -Timeout 40 -ErrorAction SilentlyContinue
+        if (-not $page.HasExited) { $page.Kill() }
+        $badges = @(Get-ChildItem "$rd\cache\achievements\badges" -Filter '7770*.png' -ErrorAction SilentlyContinue | ForEach-Object Name) -join ' '
+        Check "the saved page becomes the list, with grey and coloured pictures ($badges)" ((Get-Content "$dir\page.log" -Tail 1) -eq '0 failures' -and $badges -eq '77701.png 77701_lock.png 77702.png 77702_lock.png')
     }
     $rules | Wait-Process -Timeout 100 -ErrorAction SilentlyContinue
     if (-not $rules.HasExited) { $rules.Kill() }

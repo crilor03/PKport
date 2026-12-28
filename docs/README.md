@@ -3,7 +3,7 @@
 Unofficial, for personal use. The game's original program is translated ahead of time into a native 64-bit Windows program,
 with a Direct3D 11 renderer, its own sound, and a launcher. No emulator is used.
 
-**State: release candidate 0.17.** Everything is built and passes the automatic tests, but two things still need a person:
+**State: release candidate 0.18.** Everything is built and passes the automatic tests, but two things still need a person:
 playing the story from start to end, and a first unlock on the RetroAchievements site with a real account. See `VALIDATION.md`.
 
 ## Start

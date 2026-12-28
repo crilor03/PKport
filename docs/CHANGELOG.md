@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18 - 2026-12-28
+
+- The launcher shows the 35 achievements of RetroAchievements without an account: names, points and pictures come from the site's page
+  about the game, saved by the player in `reference\achievements`. Pictures are grey while an achievement is locked and in colour
+  once it is unlocked; the launcher fetches both from the site once and keeps them.
+- They are judged on this computer by rules of this project, since the page does not contain the site's own. Those unlocks stay here.
+  Without the page, the list of 33 from 0.17 is shown as before.
+
 ## 0.17 - 2026-12-28
 
 Faults reported while playing:

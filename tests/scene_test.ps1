@@ -1,4 +1,4 @@
-# Scenes, targets and moving characters. About 35 seconds, nine runs at once:
+# Scenes, targets and moving characters. About 45 seconds, eleven runs at once:
 # the enemy's green figure with the free camera, holding a button to skip, changing target, the right stick in the hint,
 # characters that stay in one piece between two pictures, and the memory where RetroAchievements looks for things.
 $root = (Resolve-Path "$PSScriptRoot\..").Path
@@ -14,6 +14,7 @@ function Start-Run($name, $map, $seconds, $buttons, $settings) {
     foreach ($k in $settings.Keys) { Remove-Item "Env:$k" }
     $p
 }
+foreach ($n in 'station', 'hurt') { & "$PSScriptRoot\site_list.ps1" "$dir\judge_$n" }
 $enemy = '1450:68:-35:-14'                      # there the first enemy of the game is explained
 $all = @(
     (Start-Run 'figure' 'Wld1Lv1' 50 'start@60' @{ PK_END = '2202'; PK_SHOTS = '2200'; PK_ASPECT = '1.7778'; PK_GO = $enemy; PK_DUMP_RAM = '1500' }),
@@ -24,6 +25,8 @@ $all = @(
     (Start-Run 'pieces' 'Wld2Lv2' 50 'bot:11' @{ PK_END = '2700'; PK_SHOTS = '1500'; PK_BETWEEN = '1' }),
     (Start-Run 'target' 'Wld2Lv3' 50 'bot:35' @{ PK_END = '1822'; PK_SHOTS = '1820'; PK_MARKS = '1'; PK_CAMERA = '1670:20:1.5:0'; PK_CAMERA_FROM = '1669'; PK_STICK = '1700:150:128:128:128:128:200' }),
     (Start-Run 'target_next' 'Wld2Lv3' 50 'bot:35' @{ PK_END = '1822'; PK_SHOTS = '1820'; PK_MARKS = '1'; PK_CAMERA = '1670:20:1.5:0'; PK_CAMERA_FROM = '1669'; PK_STICK = '1700:150:255:128:128:128:200' }),
+    (Start-Run 'station' 'Wld2Lv1' 60 'start@60' @{ PK_JUDGE = "$dir/judge_station" -replace '\\', '/'; PK_GO = '1450:5.32:116.74:-25,2300:-346.45:179.82:58.11'; PK_POKE = '1500:d02d90=f'; PK_END = '2800' }),
+    (Start-Run 'hurt' 'ZonMap' 60 'start@60' @{ PK_JUDGE = "$dir/judge_hurt" -replace '\\', '/'; PK_POKE = '1500:cd3d7c=642000,1600:d02e1c=c,1700:d02e58=3f000,1700:d02e5c=1800'; PK_END = '1800' }),
     (Start-Run 'hint' 'Wld1Lv1' 50 'bot:24' @{ PK_END = '1892'; PK_SHOTS = '1890'; PK_STICKS = '1'; PK_POKE = '1500+:b4040c=5d3a' }))
 $all | Wait-Process -Timeout 100
 foreach ($p in $all) { if (-not $p.HasExited) { $p.Kill() } }
@@ -55,6 +58,10 @@ $d = [double]::Parse((python -I tests\picture_compare.py "$dir\target\Wld2Lv3_18
 Check "with the free camera on, the right stick changes the target held with R2 (the view turns to it: difference $([math]::Round($d, 1)))" ($marks[0] -gt 50 -and $marks[1] -gt 50 -and $d -gt 4)$blue = { param($c) $c.B -gt 200 -and $c.R -lt 60 -and $c.G -lt 60 }; $red = { param($c) $c.R -gt 60 -and $c.G -lt 30 -and $c.B -lt 30 }
 $blue = { param($c) $c.B -gt 200 -and $c.R -lt 60 -and $c.G -lt 60 }
 Check 'the hint for targets shows the right stick' ((Colour "$dir\hint\Wld1Lv1_1890.png" 0.5 0.2 0.7 0.4 $blue) -gt 5)
+$s = Get-Content "$dir\station.log" -Raw; $h = Get-Content "$dir\hurt.log" -Raw
+Check 'Canyon finished with a teleport station: the level counts, "without a station" does not' ($s -match 'unlocked 504192 ' -and $s -notmatch 'unlocked 540219 ')
+Check 'Zondag beaten after losing health: the fight counts, "without damage" does not' ($h -match 'unlocked 504200 ' -and $h -notmatch 'unlocked 522123 ')
+Check 'the seven about abilities unlock by the right marks' (@([regex]::Matches($h, 'unlocked 5061(08|09|10|11|12|13|14) ')).Count -eq 7)
 Check 'nothing stopped' (@(Select-String "$dir\*.log" -Pattern '^CRASH|^STOP: (?!time limit)').Count -eq 0)
 "$script:checks checks, $script:bad failures; pictures in $dir"
 exit $script:bad

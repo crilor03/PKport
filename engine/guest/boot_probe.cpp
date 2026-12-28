@@ -368,7 +368,7 @@ int main(int argc, char** argv) {
         static const bool tell_notes = getenv("PK_NOTES");      // what the players' notes on the memory say about progress
         if (tell_notes) {
             static const struct { u32 at; u8 bytes; const char* name; } list[] = {{0x7aa02b, 1, "clear"}, {0x7bd75d, 1, "clear2"}, {0xd02d8c, 4, "checkpoint"}, {0xd02d90, 4, "stars"}, {0xd02dc8, 1, "weapon"}, {0xd02e1c, 1, "card"},
-                {0xd02e50, 4, "scientists"}, {0xd02e54, 4, "scientists2"}, {0xd02e58, 4, "data"}, {0xd02e5c, 4, "data2"}, {0xd02e88, 4, "inlevel"}, {0xd02ee4, 1, "upgrades"}, {0xd032d0, 4, "level"}, {0x360634, 1, "outfit"}};
+                {0xd02e50, 4, "scientists"}, {0xd02e54, 4, "scientists2"}, {0xd02e58, 4, "data"}, {0xd02e5c, 4, "data2"}, {0xd02e88, 4, "inlevel"}, {0xd02ee4, 1, "upgrades"}, {0xd032d0, 4, "level"}, {0x360634, 1, "outfit"}, {0xd02d94, 4, "left"}, {0xcd3d7d, 1, "health"}};
             static u32 old[std::size(list)];
             for (size_t i = 0; i < std::size(list); i++) {
                 const u32 v = list[i].bytes == 1 ? rd<u8>(list[i].at) : rd<u32>(list[i].at);

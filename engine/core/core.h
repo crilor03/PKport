@@ -11,7 +11,7 @@
 
 namespace pk {
 namespace fs = std::filesystem;
-inline constexpr const char* kEngineVersion = "0.17";
+inline constexpr const char* kEngineVersion = "0.18";
 inline constexpr const char* kGameVersion = "SLUS-20478 1.00";
 
 // --- text and files (all text is UTF-8) ---------------------------------------

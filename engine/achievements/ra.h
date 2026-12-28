@@ -77,9 +77,13 @@ Here load_here(const fs::path& root);
 bool save_here(const fs::path& root, const Here& h);
 Known own_list(const Here& h, bool italian);                // pictures: "art:<name>:<x>:<y>:<width>:<height>", a part of one from the player's disc
 bool own_picture(const std::string& badge, std::string& name, float (&part)[4]);
+bool import_page(const fs::path& root);                     // the site's page about the game, saved by the player in reference/achievements, becomes the list
+void fetch_pictures(const fs::path& root, const Known& k, const std::function<bool()>& stop);          // both pictures of each, once
 void add_here(Known& site, const Here& h);                  // the site's list, with what was unlocked on this computer
 
-// Judges while the game runs: the own list always, the site's while nobody else does.
+// Judges while the game runs: the own list always, the site's while nobody else does. Without the site's conditions,
+// which only somebody who is logged in gets, its achievements are judged by rules of this project (here.cpp). Those
+// unlocks are never sent to the site.
 class Judge {
 public:
     using Read = uint32_t (*)(uint32_t address, uint8_t* out, uint32_t count);

@@ -178,7 +178,7 @@ void App::go(Page p) {
         if (p == Page::Saves) read_saves();
         if (p == Page::Mods) { mods.load(root); mods_changed(); }
         if (p == Page::Settings) look_at_devices();
-        if (p == Page::Achievements) read_here();
+        if (p == Page::Achievements) { read_here(); get_pictures(); }
         if (p == Page::Achievements && account_known && (double)SDL_GetTicks() / 1000 - ra_last > 300) synchronise();
     });
 }

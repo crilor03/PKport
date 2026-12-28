@@ -1,4 +1,4 @@
-# Final validation, 2026-12-28, version 0.17
+# Final validation, 2026-12-28, version 0.18
 
 "Automatic" means a test in `tests` that can be repeated. "By hand" means that only a person can settle it.
 
@@ -33,7 +33,8 @@
 | Saves | Yes | `core_test`, launcher |
 | File dialogs, dropping files on the window | **Open, by hand** | The tests hand the file over directly |
 | **Achievements** | | |
-| This computer's list unlocks at the right moment | Yes | The 11 levels and both bosses at their end, in one continuous game (`playthrough`); first meeting, weapon, saved game seen in play. Abilities, outfit and reinforcements: their places in memory come from public notes and were not reached by the tests |
+| This computer's list unlocks at the right moment | Yes | The 11 levels and both bosses at their end, in one continuous game (`playthrough`); first meeting, weapon, saved game seen in play. Abilities, outfit and reinforcements: their places in memory come from public notes and were set by the tests, not earned in play |
+| The 35 of RetroAchievements, judged here | Yes, by this project's rules | Levels, bosses, scientists in one continuous game; the three with a condition also where they must stay locked: a station used, health lost (`scene_test.ps1`). Whether each agrees with the site's own condition in every case cannot be seen from its page |
 | The disc is identified | Yes | The real site knows it |
 | Conditions are judged on the game's memory, cards appear, casual only | Yes, with a pretend server | `ra_test.ps1` |
 | **The official set is retrieved; a first real unlock** | **Open, by hand** | Needs the login of the player |
@@ -45,5 +46,5 @@
 ## Why this is a release candidate
 
 The brief asks for a final program only when the game is finished and checked. Nothing known is broken or missing, but the open lines
-above cannot be settled by a machine. So the program is called 0.17, not 1.0. It becomes 1.0 when the story has been played through and a
+above cannot be settled by a machine. So the program is called 0.18, not 1.0. It becomes 1.0 when the story has been played through and a
 real achievement has been unlocked.

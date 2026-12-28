@@ -38,3 +38,5 @@ __pycache__/
 *.token
 *.secret
 .env
+# The RetroAchievements page saved by the player: not this project's to pass on
+/reference/achievements/

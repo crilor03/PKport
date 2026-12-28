@@ -3,16 +3,22 @@
 The launcher's page with the trophy lists what there is to unlock and what is unlocked. It needs no account and no connection.
 Connecting to RetroAchievements is a choice.
 
-| | Without connecting | After connecting once |
-|---|---|---|
-| List | 33 achievements of this project's own | The official set of [PK: Out of the Shadows](https://retroachievements.org/game/20750), with its pictures |
-| Judged by | This computer | The site's conditions, by the site's own library; without a connection or account, on this computer |
-| Kept | `config/achievements.json` | There, and on the site while you are logged in |
-| Pictures | Parts of pictures from your own disc | The site's, downloaded once for each |
+| | From the start | With the site's page saved | After connecting once |
+|---|---|---|---|
+| List | 33 achievements of this project's own | The 35 of [RetroAchievements](https://retroachievements.org/game/20750) | The same 35 |
+| Judged by | This computer | This computer, by rules of this project | The site's own conditions, by its own library; without a connection, on this computer |
+| Kept | `config/achievements.json` | There | There, and on the site while you are logged in |
+| Pictures | Parts of pictures from your own disc | The site's: grey while locked, in colour once unlocked | The same |
 
-The site gives its list and pictures only to somebody who is logged in (asked on 2026-12-28), so they cannot be shown before that.
-This project's own list is not the site's, uses other names and conditions, and is never sent anywhere.
+**The site's page.** Open <https://retroachievements.org/game/20750> in your browser, save it with Ctrl+S as "Webpage, complete" in
+`reference\achievements` in the folder of the launcher, and open the page with the trophy. The launcher takes the names, descriptions,
+points and addresses of the pictures from it, and fetches the pictures that are missing from the site, once. Nothing of this is in Git
+or in the package: it is the site's.
 
+**The rules of this project** for those 35 are in `engine/achievements/here.cpp`, by the site's numbers. They follow the descriptions and
+may differ from the site's conditions in details. Their unlocks are never sent to the site. Three need more than a look at one place in
+memory: Canyon and Channel 00 "without a teleport station and before the stolen outfit" remember whether a station was used since the
+level began, and Zondag "without damage" watches the hero's health in each try.
 **Casual mode only**, as the [rules for ports](https://docs.retroachievements.org/general/recomps-and-decomps.html) ask: no hardcore
 unlocks, no leaderboards.
 
@@ -39,7 +45,7 @@ Only `https` addresses of `retroachievements.org` are ever contacted.
 ## How it works
 
 - `third_party/rcheevos` is the official library, version 12.5.0. It judges the site's conditions; this project contains
-  none of them, nor the site's list or its number for the game.
+  none of them, only the numbers of the 35 achievements.
 - **The own list** is in `engine/achievements/here.cpp`: 33 simple questions to the game's memory (level, abilities, scientists,
   bosses). The addresses come from the players' public notes and were checked in play with this port (`PK_NOTES`, `PK_JUDGE`).
   A condition must hold for 20 pictures before it counts, so that half-loaded memory unlocks nothing.
@@ -57,7 +63,7 @@ Only `https` addresses of `retroachievements.org` are ever contacted.
 
 ## The name of this program
 
-Every request says `PK-OutOfTheShadows-PC/0.17.0 (Windows NT 10.0) rcheevos/12.5`. Until the site knows that name it may
+Every request says `PK-OutOfTheShadows-PC/0.18.0 (Windows NT 10.0) rcheevos/12.5`. Until the site knows that name it may
 add a warning called "Unknown Emulator" to the list. To have it known, the owner of the project sends the name to
 [RAdmin](https://retroachievements.org/user/RAdmin) on the site. This has not been done.
 

@@ -256,6 +256,51 @@ bool fetch_badge(const fs::path& root, const std::string& url) {
     return r.status == 200 && r.body.starts_with("\x89PNG") && write_text(to, r.body);
 }
 
+void fetch_pictures(const fs::path& root, const Known& k, const std::function<bool()>& stop) {
+    int missing = 0;
+    for (bool locked : {false, true}) for (auto& i : k.items) {
+        if (stop() || missing > 3) return;                      // no connection: another time
+        const std::string& url = locked ? i.badge_locked : i.badge;
+        if (!url.empty() && !fetch_badge(root, url)) missing++;
+    }
+}
+// The page carries its data as one JSON text. Only names, descriptions, points and the addresses of the pictures are used.
+bool import_page(const fs::path& root) {
+    std::error_code e;
+    for (auto& f : fs::directory_iterator(root / "reference/achievements", e)) {
+        std::string t, why;
+        if ((f.path().extension() != ".html" && f.path().extension() != ".htm") || !read_text(f.path(), t)) continue;
+        const std::string mark = "type=\"application/json\">";
+        size_t at = t.find("data-page=\"app\"");
+        if (at == std::string::npos || (at = t.find(mark, at)) == std::string::npos) continue;
+        at += mark.size();
+        Json j;
+        if (!Json::parse(t.substr(at, t.find("</script>", at) - at), j, why)) { printf("achievements: the saved page cannot be read: %s\n", why.c_str()); continue; }
+        const Json& game = j["props"]["game"];
+        Known k;
+        k.game = game["title"].str();
+        for (auto& set : game["gameAchievementSets"].a) {
+            if (!k.items.empty()) break;                        // the first is the set of the game itself
+            for (auto& a : set["achievementSet"]["achievements"].a)
+                k.items.push_back({(uint32_t)a["id"].n, (uint32_t)a["points"].n, a["title"].str(), a["description"].str(), a["badgeUnlockedUrl"].str(), a["badgeLockedUrl"].str(), "", 0, false, 0, ""});
+        }
+        if (k.items.empty() || !save_known(root, k)) continue;
+        // the pictures saved with the page: the grey ones
+        fs::path folder = f.path();
+        folder.replace_extension();
+        folder += "_files";
+        for (auto& i : k.items) for (const std::string& url : {i.badge, i.badge_locked}) {
+            const fs::path to = badge_file(root, url), from = to.empty() ? to : folder / to.filename();
+            if (to.empty() || fs::exists(to, e) || !fs::exists(from, e)) continue;
+            fs::create_directories(to.parent_path(), e);
+            fs::copy_file(from, to, e);
+        }
+        printf("achievements: %zu from the page you saved\n", k.items.size());
+        return true;
+    }
+    return false;
+}
+
 Result synchronise(const fs::path& root, Known& out, std::string& message) {
     Account who;
     if (!load_account(root, who)) return Result::LoginNeeded;
