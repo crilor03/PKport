@@ -13,14 +13,14 @@ foreach ($f in 'assets\extracted\disc\game.bin', 'assets\extracted\files\SLUS_20
 [IO.File]::WriteAllText("$r\config\game.ini", "language = en`nvolume_master = 0`nwindow_width = 1280`nwindow_height = 720`nframe_rate = 120`nvideos = 0`nachievements = 0`ncamera = free`n", $u)
 $loading = 150..158 + 240..248
 $menu = 1000, 1010, 1020, 1030
-$env:PK_TEST_USE = '60:start,120:start,990:key,1005:pad,1015:key,1025:pad'
-$env:PK_PHOTOS = ($loading + $menu) -join ','
+$env:PK_TEST_USE = '60:start,120:start,990:key,1005:pad,1015:key,1025:pad,1040:click,1050:lock=170,1075:move=12,1140:move=-12,1215:esc'
+$env:PK_PHOTOS = ($loading + $menu + 1240) -join ','
 $env:PK_PHOTO_DIR = $env:PK_PROMPTS = $dir -replace '\\', '/'
 $p = Start-Process build\dev\pk_game_dev.exe -ArgumentList "`"$r`"" -PassThru
 $null = $p.Handle
 foreach ($k in 'PK_TEST_USE', 'PK_PHOTOS', 'PK_PHOTO_DIR', 'PK_PROMPTS') { Remove-Item "Env:$k" }
 $end = (Get-Date).AddSeconds(50)
-while (-not (Test-Path "$dir\1030.png") -and (Get-Date) -lt $end -and -not $p.HasExited) { Start-Sleep -Milliseconds 200 }
+while (-not (Test-Path "$dir\1240.png") -and (Get-Date) -lt $end -and -not $p.HasExited) { Start-Sleep -Milliseconds 200 }
 Start-Sleep -Milliseconds 500
 [void]$p.CloseMainWindow()
 Check 'the window closes when asked' ($p.WaitForExit(8000) -and $p.ExitCode -eq 0)
@@ -50,6 +50,7 @@ if ($h.Count -eq 4) {
 Check 'pictures of the buttons were made' (@(Get-ChildItem "$dir\buttons*.png").Count -eq 3)
 $log = Get-Content "$r\logs\game.log" -Raw
 Check 'the free camera is on when the settings say so' $log.Contains('camera: free')
+Check 'while a target is held, a swipe of the mouse is the next target to that side' ($log -match '(?s)next target to the right at 10[78]\d.*next target to the left at 11[45]\d')
 # the two films at the start: one press of any of the four ends one, and a button that stays down does not end the next
 $ini = "$r\config\game.ini"
 [IO.File]::WriteAllText($ini, ([IO.File]::ReadAllText($ini) -replace 'videos = 0', 'videos = 1'), $u)

@@ -271,7 +271,10 @@ int main(int argc, char** argv) {
             const u64 t = kernel_vblanks();
             if (bot && t < stick.at) return g_bot.read(s);
             for (auto& p : g_presses) if (t >= p.frame && t < p.frame + 6) s.buttons |= p.button;
-            if (t >= stick.at && t < stick.at + stick.n) { s.rx = (u8)stick.x; s.ry = (u8)stick.y; s.lx = (u8)stick.lx; s.ly = (u8)stick.ly; s.buttons |= (u16)stick.b; }
+            static struct { unsigned long long at, n, every, times; int x; } push;     // PK_PUSH=<first>:<fields>:<x>:<every>:<times>: pushes of the right stick beside it
+            static const bool pushing = getenv("PK_PUSH") && sscanf(getenv("PK_PUSH"), "%llu:%llu:%d:%llu:%llu", &push.at, &push.n, &push.x, &push.every, &push.times) == 5;
+            const bool pushed = pushing && t >= push.at && t < push.at + push.every * push.times && (t - push.at) % push.every < push.n;
+            if (t >= stick.at && t < stick.at + stick.n) { s.rx = (u8)stick.x; s.ry = (u8)stick.y; s.lx = (u8)stick.lx; s.ly = (u8)stick.ly; s.buttons |= (u16)stick.b; if (pushed && push.x < 0) s.buttons |= (u16)-push.x; else if (pushed) s.rx = (u8)push.x; }
         }, [](u8, u8) {});
     }
     if (const char* m = getenv("PK_MODS")) mods_open(m, getenv("PK_DUMP") != nullptr);    // folder that holds mods and config
@@ -315,6 +318,8 @@ int main(int argc, char** argv) {
         scene_prompts(1, places, std::move(px));
         scene_prompt_set(1);
     }
+    if (getenv("PK_SIGNS")) scene_sharp_signs(true);
+    if (const char* d = getenv("PK_DISTANCE")) world_distance((float)atof(d));
     if (const char* b = getenv("PK_BUTTONS")) {             // 1 Xbox, 2 keyboard, 3 keyboard and mouse: the pictures the game shows, with the standard keys
         pk::Settings standard;
         standard.reset();
@@ -393,6 +398,17 @@ int main(int argc, char** argv) {
                 const u32 v = list[i].bytes == 1 ? rd<u8>(list[i].at) : rd<u32>(list[i].at);
                 if (v != old[i]) { printf("note %s %x -> %x at %llu, map %s, hud %d\n", list[i].name, old[i], v, (unsigned long long)n, g_map.c_str(), scene_playing()); old[i] = v; }
             }
+        }
+        static const bool tell_target = getenv("PK_TARGET");    // who is aimed at, and where he is seen from the camera: degrees to the right of the hero
+        if (static u32 target = 0; tell_target && rd<u32>(0xCF17B4) != target) {
+            target = rd<u32>(0xCF17B4);
+            const auto place = [](u32 who) { return rd<u32>(rd<u32>(rd<u32>(who + 4) + 12) + 0x20) + 0x40; };
+            const u32 e = target;
+            if (e >= 0x100000 && e < RAM_SIZE - 64) {
+                const u32 cam = place(0xB437D0), h = place(HERO), t = rd<u32>(e + 0x20) + 0x40;
+                const float a = std::atan2(rd<float>(t + 4) - rd<float>(cam + 4), rd<float>(t) - rd<float>(cam)), b = std::atan2(rd<float>(h + 4) - rd<float>(cam + 4), rd<float>(h) - rd<float>(cam));
+                printf("aimed at %x, %.1f degrees right of the hero, %.1f away, at %llu\n", target, -std::remainder(a - b, 6.2831853f) * 57.29578f, std::hypot(rd<float>(t) - rd<float>(h), rd<float>(t + 4) - rd<float>(h + 4)), (unsigned long long)n);
+            } else printf("aimed at nobody (%x) at %llu\n", target, (unsigned long long)n);
         }
         static const bool tell_hud = getenv("PK_HUD");
         static bool hud = false, scene = false; 

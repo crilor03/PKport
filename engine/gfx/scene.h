@@ -21,4 +21,5 @@ bool scene_asks();                                                           // 
 // Other pictures for the buttons in the game's lettering: sets 1 to 3, four times as large as the original (set 0).
 struct PromptPlace { u32 x0, y0, x1, y1; };                    // of a button, in the original's 256 x 256
 void scene_prompts(u32 set, const std::vector<PromptPlace>& places, std::vector<u32>&& pictures);     // before the game starts
+void scene_sharp_signs(bool on);                              // signs, letters and panels made larger with clean edges; before the game starts
 void scene_prompt_set(u32 set);                                // from the next picture on; any thread

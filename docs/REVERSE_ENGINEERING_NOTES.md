@@ -131,6 +131,15 @@ Zoster beaten), weapon `0xD02DC8`, stars `0xD02D90`, `0xD02E1C` bit 1 end of the
   20167 `[` square, 20168 `#` cross, 20169 `{` circle, 20170 `]` in blue, the right stick, 20171 `=` R2, 20172 `0xB0` in grey, the left stick, 20173 `&` plus.
   In menus, not in blue, `]` is the stick that selects. Large buttons are 28 wide, "press to go on" 16, in the helper's texts 12 or less.
 - The lesson about targets: object 93 of `WLD1LV1`, from 11 units round (2.27, -1.28, -25.99) once the hero stands there.
+- Outlines: the character is drawn with alpha 128 into a picture whose alpha was cleared, that is copied to surface `0x15E` and made black,
+  then four sprites copy the picture's alpha onto itself, 5/16 and 4/16 of a pixel off to each corner, with twice the strength; last, black
+  goes where the alpha has bit 7 and the shape does not. The alpha is written, not blended, and each sprite reads what the one before left.
+- Standard data of an object (`actor + 4`): hit points at `+1C`, `+29` bit 7 "too far", `+37` the distance for that (`0x1AB720`: sum of the three
+  differences to a camera or hero; only for objects with a bit of `0x4C0000` set). Then its animation, script and movement rest. View: near 0.8, far 2048.
+- Buttons are bits + `0x1C` in the list of actions (`FIX`, file offset `0x1F7F78`): L2 is `Action_ChangeCible`, L1 `Action_Interface`, both unused; Triangle
+  `Action_ActiveGadjet` leaves REX and closes messages. The target is at `0xCF17B4`.
+- A state (name at `+00`) has its animation at `+50` and the state that follows by itself at `+64`; `0x1D0590` sets one, from `0x2474C4` for
+  `Proc_ChangeAction`. The scenes of figures wait for states to end.
 - The figure of an enemy is an object placed from the camera at the start of its scene; its sheet is texture `ab912327ef5064d9`.
 - A character is a mesh that bends (new vertices in each picture) and stiff pieces with matrices of their own. `0x2d7050` starts the
   picture's list; right after it `0x1978e0` copies the matrices of all that was drawn to where the list points (`0x199d90`). The list must

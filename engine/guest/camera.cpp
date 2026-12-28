@@ -100,6 +100,7 @@ static bool cinema() {
     return false;
 }
 void camera_picture() { g_drawn = kernel_vblanks(); }
+bool camera_film() { return cinema(); }
 bool camera_scene() {
     const u64 now = kernel_vblanks();
     return now - g_heard > 12 && (now - g_moved < 12 || (now - g_drawn < 12 && cinema()));

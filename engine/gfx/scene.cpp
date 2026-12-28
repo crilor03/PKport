@@ -3,6 +3,7 @@
 #include "frontend.h"
 #include "mod_layer.h"
 #include "render.h"
+#include "sharpen.h"
 
 #include <algorithm>
 #include <array>
@@ -10,11 +11,14 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -221,6 +225,49 @@ std::atomic<u32> g_button_set{0};
 void make_lettering(u32 w, u32 h);
 u64 lettering_key(u32 set) { return kLettering ^ (u64)set << 56; }
 
+// --- signs, letters and panels, sharper --------------------------------------------
+// What the game draws on the screen, not in its world, are small pictures. Each is made larger once, beside the game;
+// until that is done the small one is shown.
+std::atomic<bool> g_sharp{false};
+struct Small { u32 w, h; std::vector<u32> px; bool asked = false; };
+std::unordered_map<u64, Small> g_small;                     // pictures as they came, by their key
+struct Sharper {
+    std::mutex lock;
+    std::condition_variable signal;
+    std::vector<std::pair<u64, Small>> work;
+    bool running = false;
+    void add(u64 key, Small&& s) {
+        std::lock_guard l(lock);
+        work.emplace_back(key, std::move(s));
+        if (!running) { running = true; std::thread([this] { run(); }).detach(); }
+        signal.notify_one();
+    }
+    void run() {
+        for (;;) {
+            std::pair<u64, Small> job;
+            { std::unique_lock l(lock); signal.wait(l, [&] { return !work.empty(); }); job = std::move(work.front()); work.erase(work.begin()); }
+            const Small& s = job.second;
+            const u32 times = std::max(s.w, s.h) <= 256 ? 4 : 2;
+            const std::vector<u32> px = sharpen(s.px.data(), s.w, s.h, times);
+            render_add_image(job.first, s.w * times, s.h * times, px.data());
+        }
+    }
+} g_sharper;
+u64 sharp_key(u64 key) { return key ^ 0x5aull << 56; }
+void sharpen_flat(Frame& f, const std::vector<u8>& flat) {
+    if (!g_sharp) return;
+    for (auto& s : f.steps) {
+        if (s.effect || !s.count || s.state.texturing != Texturing::Image || !flat[s.first / 3]) continue;
+        const u64 key = sharp_key(s.state.texture);
+        if (render_has_image(key)) { s.state.texture = key; continue; }
+        const auto it = g_small.find(s.state.texture);
+        if (it == g_small.end() || it->second.asked) continue;
+        it->second.asked = true;
+        Small copy = it->second;
+        g_sharper.add(key, std::move(copy));
+    }
+}
+
 u64 mix(u64 h, u64 v) { h ^= v; h *= 0x9E3779B97F4A7C15ull; return h ^ h >> 29; }
 
 u64 texture(u64 tex0) {
@@ -268,8 +315,13 @@ u64 texture(u64 tex0) {
     }
     for (size_t i = 0; i + 1 < px.size(); i += 2) hash = mix(hash, (u64)px[i] << 32 | px[i + 1]);
     if (!render_has_image(hash)) {
+        const u32 w0 = w, h0 = h;
         mods_texture(hash, w, h, px);
         render_add_image(hash, w, h, px.data());
+        if (g_sharp && w == w0 && h == h0 && w <= 512 && h <= 512) {       // a mod's own size is its maker's choice
+            if (g_small.size() > 3000) g_small.clear();
+            g_small[hash] = {w, h, px};
+        }
         if (hash == kLettering) make_lettering(w, h);
     }
     c = {hash, newest};
@@ -287,6 +339,8 @@ void make_lettering(u32 w, u32 h) {
         for (auto& p : b.places) for (u32 y = p.y0; y < p.y1; y++) for (u32 x = p.x0; x < p.x1; x++) base[y * 256 + x] = 0;
         b.whole.resize(1024 * 1024);
         const bool plain = render_filter() == TextureFilter::Pixel;
+        if (g_sharp && !plain) b.whole = sharpen(base.data(), 256, 256, 4);
+        else
         for (u32 y = 0; y < 1024; y++) for (u32 x = 0; x < 1024; x++) {
             u32& out = b.whole[y * 1024 + x];
             if (plain) { out = base[y / 4 * 256 + x / 4]; continue; }
@@ -306,13 +360,13 @@ void change_buttons(Frame& f) {
     if (!set || g_buttons[set].whole.empty()) return;
     const u64 key = lettering_key(set);
     // The lettering has the same stick twice, and only its colour tells which one is meant. The first picture is the stick
-    // that chooses in the menus; in blue it is the right one. The second, in grey, is always the left one: it drives the
+    // that chooses in the menus; in cyan (as much green as blue, half as much red) it is the right one. The second, in grey, is always the left one: it drives the
     // small robot, or lies idle beside the right one, where it would only mislead. Our lettering has the left stick in
     // the first place and the right one in the second.
     const auto cell = [&](u32 i) {
         const Vertex* v = &f.vertices[i];
         const float x = (v[0].s / v[0].q + v[1].s / v[1].q + v[2].s / v[2].q) / 3 * 256, y = (v[0].t / v[0].q + v[1].t / v[1].q + v[2].t / v[2].q) / 3 * 256;
-        return x > 38 && x < 72 && y > 2 && y < 34 ? v[2].color[0] * 3 < v[2].color[1] * 2 ? 3 : 1 : x > 187 && x < 221 && y > 37 && y < 69 ? 2 : 0;
+        return x > 38 && x < 72 && y > 2 && y < 34 ? v[2].color[0] * 3 < v[2].color[1] * 2 && v[2].color[1] * 10 > v[2].color[2] * 9 ? 3 : 1 : x > 187 && x < 221 && y > 37 && y < 69 ? 2 : 0;
     };
     const auto each = [&](auto use) { for (auto& s : f.steps) if (s.state.texturing == Texturing::Image && s.state.texture == kLettering) for (u32 i = s.first; i + 2 < s.first + s.count; i += 3) if (const int c = cell(i)) use(&f.vertices[i], c); };
     bool right = false;
@@ -354,7 +408,7 @@ u32 g_trace_index;
 void trace() {
     float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
     u32 c[4]{};
-    if (getenv("PK_TRACE_ALL")) for (auto& v : g_batch) fprintf(g_trace, "      %.2f %.2f %.5f q %.5f m%u st %.3f %.3f\n", v.x, v.y, v.z, v.q, v.motion, v.s / v.q, v.t / v.q);
+    if (getenv("PK_TRACE_ALL")) for (auto& v : g_batch) fprintf(g_trace, "      %.4f %.4f %.5f q %.5f m%u st %.6f %.6f\n", v.x, v.y, v.z, v.q, v.motion, v.s / v.q, v.t / v.q);
     for (auto& v : g_batch) {
         const float p[3] = {v.x, v.y, v.z};
         for (int i = 0; i < 3; i++) { lo[i] = std::min(lo[i], p[i]); hi[i] = std::max(hi[i], p[i]); }
@@ -524,6 +578,8 @@ void vertex(u32 x, u32 y, u32 z, bool draw) {
             c.x = a.x; c.s = a.s; c.u = a.u;                // bottom left
             d.y = a.y; d.t = a.t; d.v = a.v;                // top right
             triangle(a, d, c); triangle(d, b, c);
+            // A piece of the picture copied onto itself: the next one starts from what this one leaves.
+            if (g_state.texturing > Texturing::Image && g_state.texture == g_state.target) flush();
             break;
         }
         case 0: case 1: case 2: {                           // as wide as one pixel of the console
@@ -1010,6 +1066,7 @@ void finish_picture(u32 shown, float wide, float margin, double time) {
     g_placed.resize(1);
     g_place = 0;
     change_buttons(f);
+    sharpen_flat(f, g_flat);
     const size_t room = f.vertices.size();
     render_submit(std::move(f));
     f = {};
@@ -1089,4 +1146,5 @@ void scene_report() {
     for (auto& [k, n] : g_notes) printf("  note: %s x%llu\n", k.c_str(), (unsigned long long)n);
 }
 void scene_prompts(u32 set, const std::vector<PromptPlace>& places, std::vector<u32>&& pictures) { g_buttons[set & 3].places = places; g_buttons[set & 3].pictures = std::move(pictures); }
+void scene_sharp_signs(bool on) { g_sharp = on && render_filter() != TextureFilter::Pixel; }
 void scene_prompt_set(u32 set) { g_button_set = set & 3; }

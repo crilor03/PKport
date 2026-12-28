@@ -5,6 +5,7 @@ struct PadState;
 void camera_enable(bool on);
 bool camera_enabled();
 bool camera_scene();                         // a scene is running: the player has no control
+bool camera_film();                             // one made of the engine's own figures plays
 void camera_picture();                          // the engine has drawn the world
 void camera_options(float speed, bool invert);  // for the right stick
 void camera_turn(float right, float up);        // radians, added to what is not yet carried out

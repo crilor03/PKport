@@ -113,10 +113,12 @@ void make_buttons() {
     prompts_make(g_root / "assets/processed/launcher", n, pk::italian(g_set.get("language")), folder ? folder : "");
     show_buttons();
 }
-u64 g_test_start = 0, g_test_hold = 0;
+u64 g_test_start = 0, g_test_hold = 0, g_test_lock = 0;
+int g_test_swipe = 0, g_test_swiping = 0;
 void read_input(PadState& s) {
     if (kernel_vblanks() < g_test_start) s.buttons |= PadStart;
     if (kernel_vblanks() < g_test_hold) s.buttons |= PadCross;
+    if (kernel_vblanks() < g_test_lock) s.buttons |= PadR2;
     const bool* k = SDL_GetKeyboardState(nullptr);
     auto down = [&](const char* n) { return k[g_keys.at(n)]; };
     bool alt = SDL_GetModState() & SDL_KMOD_ALT;            // Alt+Enter changes the window, not the game
@@ -127,10 +129,16 @@ void read_input(PadState& s) {
     if (g_captured) {
         const SDL_MouseButtonFlags m = SDL_GetMouseState(nullptr, nullptr);
         for (int i = 0; i < 3; i++) if (m & SDL_BUTTON_MASK(i + 1)) s.buttons |= g_mouse_buttons[i];
-        const bool looks = s.buttons & PadR1;
-        g_aiming = s.buttons & (PadR1 | PadR2);
-        if (g_aiming) { u8 x, y; if (looks) g_aim.pay(x, y); else g_aim.flick(x, y); if (x != 128) s.rx = x; if (y != 128) s.ry = y; }
+        const bool looks = s.buttons & PadR1, holds = !looks && s.buttons & PadR2;
+        static bool held = false;
+        g_aiming = looks || holds;
+        if (g_aiming) { u8 x, y; if (looks) g_aim.pay(x, y); else g_aim.flick(x, y, !held); if (x != 128) s.rx = x; if (y != 128) s.ry = y; }
         else g_aim.forget();
+        held = holds;
+        static const bool tell = getenv("PK_TEST_USE");
+        static u8 last = 128;
+        if (tell && holds && s.rx != last && s.rx != 128) printf("next target to the %s at %llu\n", s.rx > 128 ? "right" : "left", (unsigned long long)kernel_vblanks());
+        last = s.rx;
     }
     if (!g_pad) return;
     for (auto& [n, bit] : kButtons) {
@@ -187,10 +195,12 @@ void quit() {
     _Exit(0);
 }
 // Tests: PK_TEST_USE="600:key,900:pad,950:start" acts as if that had just been used, or presses Start, or holds the console's cross ("300:hold=40" fields);
-// "esc", "bar" and "click" send the window that key or the left mouse button. PK_PHOTOS="620,920" saves the window (PK_PHOTO_DIR).
+// "esc", "bar" and "click" send the window that key or the left mouse button; "lock=100" holds R2, "move=-8" moves the mouse by so many dots in each
+// of 25 fields. PK_PHOTOS="620,920" saves the window (PK_PHOTO_DIR).
 void test_event(char what) {
     SDL_Event e{};
     if (what == 'c') { e.type = SDL_EVENT_MOUSE_BUTTON_DOWN; e.button.button = SDL_BUTTON_LEFT; }
+    else if (what == 'm') { e.type = SDL_EVENT_MOUSE_MOTION; e.motion.xrel = (float)g_test_swipe; }
     else { e.type = SDL_EVENT_KEY_DOWN; e.key.key = what == 'e' ? SDLK_ESCAPE : SDLK_SPACE; }
     SDL_PushEvent(&e);
 }
@@ -198,10 +208,11 @@ void test_aids(u64 pictures) {
     static const char *use = getenv("PK_TEST_USE"), *photos = getenv("PK_PHOTOS"), *folder = getenv("PK_PHOTO_DIR");
     for (const char* p = use; p && *p;) {
         char* e;
-        if (strtoull(p, &e, 10) == pictures && *e == ':') { if (e[1] == 's') g_test_start = pictures + 6; else if (e[1] == 'h') g_test_hold = pictures + (e[5] == '=' ? strtoull(e + 6, nullptr, 10) : 90); else if (strchr("ebc", e[1])) test_event(e[1]); else using_pad(e[1] == 'p'); }
+        if (strtoull(p, &e, 10) == pictures && *e == ':') { if (e[1] == 's') g_test_start = pictures + 6; else if (e[1] == 'h') g_test_hold = pictures + (e[5] == '=' ? strtoull(e + 6, nullptr, 10) : 90); else if (e[1] == 'l') g_test_lock = pictures + strtoull(e + 6, nullptr, 10); else if (e[1] == 'm') { g_test_swipe = atoi(e + 6); g_test_swiping = 25; } else if (strchr("ebc", e[1])) test_event(e[1]); else using_pad(e[1] == 'p'); }
         p = strchr(p, ',');
         if (p) p++;
     }
+    if (g_test_swiping > 0) { g_test_swiping--; test_event('m'); }
     for (const char* p = folder ? photos : nullptr; p && *p;) {
         char* e;
         if (strtoull(p, &e, 10) == pictures) render_photograph((std::string(folder) + "/" + std::to_string(pictures) + ".png").c_str());
@@ -319,6 +330,9 @@ int main(int, char**) {
     options.filter = g_set.get("texture_filter") == "sharp" ? TextureFilter::Sharp : g_set.get("texture_filter") == "pixel" ? TextureFilter::Pixel : TextureFilter::Original;
     printf("picture: window %dx%d, screen %.1f Hz, %.1f pictures per second wanted%s\n", width, height, screen_rate(), options.rate, options.blend_lines ? ", lines mixed" : "");
     if (!render_open(handle, (u32)width, (u32)height, options)) return refuse("Direct3D 11 could not be started. See logs/game.log.");
+    scene_sharp_signs(g_set.on("sharp_signs"));
+    world_distance(g_set.number("view_distance") <= 0 ? 0 : limited("view_distance", 1, 100));
+    printf("picture: things move up to %s, signs %s\n", g_set.number("view_distance") <= 0 ? "any distance" : (g_set.get("view_distance") + " times the console's distance").c_str(), g_set.on("sharp_signs") ? "with clean edges" : "as on the console");
 
     SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};
     if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {

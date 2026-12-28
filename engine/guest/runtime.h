@@ -35,6 +35,7 @@ void kernel_sleep();
 
 bool services_open_disc(const std::filesystem::path& path);
 void services_on_text(void (*fn)(const std::string&)); // the game's own log messages
+void world_distance(float times);                // how far away things keep moving: times the console's distance, 0 for no limit
 bool services_in_menu();                         // the map with the menus is the one loaded, or none yet
 bool services_loading(u64 now);                  // the disc was read during the last few pictures
 bool services_find_file(const std::string& path, u32& lba, u32& size);

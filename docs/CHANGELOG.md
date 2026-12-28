@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.20 - 2026-12-28
+
+- The black outline of the characters goes all the way round, as on the console. The game makes it by copying the character's shape onto
+  the picture four times, a third of a pixel off to each side, and each copy starts from the one before. The port drew the four at once,
+  so only one counted and one side stayed without a line; copies also lay half a pixel off. At higher resolutions the line keeps the
+  thickness of the console's.
+- SETTINGS, GRAPHICS, Render distance: coins and other things keep moving when they are far away. The console stops them 20 to 50 units
+  from the camera. New games use four times that; there is also `no limit`. Enemies keep the console's distance, so that fights stay as
+  they were made. The scenery never had a limit.
+- SETTINGS, GRAPHICS, Sharper signs and text: panels, numbers, letters and menus are drawn four times as large with clean edges. On by
+  default.
+- With keyboard and mouse, a swipe to the left or right while a target is held picks the next one, once for each swipe. Before, a long
+  swipe changed twice, which with two enemies led back to the first.
+- L2 is `next target`. The game's own list of buttons says so, but none of its scripts used it.
+- Settings for keyboard and controller show what each button does. L1, L3, R3 and Select are gone from the pages: nothing in the game asks
+  for them. Triangle is `back, cancel`: it also leaves REX and closes messages.
+- The first enemy of the game stood up for a quarter of a second in the middle of his entrance and aimed again. The scene asks for the
+  movement although he aims already; it is left out there.
+- The menu showed the right stick for `select`, a fault of 0.19; it is the left one.
+- Free camera: its description says that the game may break.
+
 ## 0.19 - 2026-12-28
 
 - The lesson about targets, in the first level, showed the left stick for changing target. The game draws two sticks there, told apart

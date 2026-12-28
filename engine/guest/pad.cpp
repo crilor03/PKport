@@ -69,6 +69,13 @@ void publish() {
     g_source(s);
     g_held = s.buttons;
     camera_sticks(s);
+    // In the game's own list of actions L2 is "change target", but no script asks for it; only the right stick does that.
+    static bool before = false;
+    static int push = 0;
+    const bool next = (s.buttons & PadL2) && (s.buttons & PadR2);
+    if (next && !before) push = 6;
+    before = next;
+    if (push > 0) { push--; s.rx = 255; s.ry = 128; }
     if (skip_takes_cross()) s.buttons &= (u16)~PadCross;
     u32 a = g_port.buffer + (++g_port.frame & 1) * 128;
     u8 b[128] = {};

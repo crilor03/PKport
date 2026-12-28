@@ -77,14 +77,14 @@ struct Constants {
     float alpha_ref, alpha0, alpha1, premultiply;
     float fog_color[3], constant_factor;
     u32 texturing, alpha_test, dest_alpha_test, flags;
-    float target_size[2], pad[2];           // keeps the size a multiple of 16
+    float spread[2], pad[2];                // of an outline; and how far a copied piece of the picture is moved
 };
 
 const char* kShader = R"(
 cbuffer C : register(b0) {
     float2 screen, uvmul; float alpha_ref, alpha0, alpha1, premul;
     float3 fog_color; float constant_factor;
-    uint texturing, alpha_test, dest_test, flags; float2 target_size, pad;
+    uint texturing, alpha_test, dest_test, flags; float2 spread, pad;
 };
 Texture2D tex : register(t0); Texture2D dest : register(t1); SamplerState smp : register(s0);
 struct Move { row_major float4x4 m; float4 pad; };
@@ -111,8 +111,11 @@ struct O { float4 color : SV_Target0; float4 factor : SV_Target1; };
 O pmain(I i) {
     float4 c = i.color;
     if (texturing) {
-        float2 uv = i.stq.xy / i.stq.z * uvmul;
+        float2 uv = (i.stq.xy / i.stq.z - (texturing > 1 ? pad : 0)) * uvmul;
         float4 t = tex.Sample(smp, uv);
+        if (spread.x > 0) {                  // the outline of a character: its shape grows a little with each copy
+            [unroll] for (int n = 0; n < 8; n++) { float2 way; sincos(n * 0.785398, way.x, way.y); t.a = max(t.a, tex.Sample(smp, uv + way * spread).a); }
+        }
         if (texturing == 1) t.a *= 255.0 / 128.0;
         else if (texturing == 3) t.a = (flags & 8) && !any(t.rgb) ? 0 : alpha0;
         else if (texturing == 4) t.a = t.a >= 0.5 ? alpha1 : ((flags & 8) && !any(t.rgb) ? 0 : alpha0);
@@ -124,7 +127,7 @@ O pmain(I i) {
     if ((alpha_test == 0) || (alpha_test == 2 && a >= r) || (alpha_test == 3 && a > r) || (alpha_test == 4 && a != r) ||
         (alpha_test == 5 && a < r) || (alpha_test == 6 && a <= r) || (alpha_test == 7 && a == r)) discard;
     if (dest_test) {
-        bool set = dest.Load(int3(i.pos.xy, 0)).a >= 0.5;
+        bool set = dest.Load(int3(i.pos.xy, 0)).a >= 0.996;     // 128 of 255 or more; kept as 1
         if (set != (dest_test == 2)) discard;
     }
     if (flags & 4) c.rgb = lerp(fog_color, c.rgb, i.fog);
@@ -469,6 +472,23 @@ void set_motions(const Frame& f, float t) {
     ctx->Unmap(motions.p, 0);
 }
 
+// A drawing that looks at the picture it changes needs a copy of it. For a rectangle only that part is copied.
+void copy_picture(Target& t, const Loaded& l, const Frame::Step& step) {
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    static const bool whole = getenv("PK_WHOLE");         // tests
+    bool part = step.count <= 6 && !whole;
+    for (u32 i = step.first; part && i < step.first + step.count; i++) {
+        const Vertex& v = l.f.vertices[i];
+        part = !v.motion;
+        x0 = std::min(x0, v.x); y0 = std::min(y0, v.y); x1 = std::max(x1, v.x); y1 = std::max(y1, v.y);
+    }
+    const u32 w = px(t.width, g_sx), h = px(kTargetHeight, g_sy);
+    const auto edge = [](float v, float scale, u32 most) { return (u32)std::clamp(v * scale, 0.0f, (float)most); };
+    constexpr float room = 8;                               // pieces are copied from a few pixels beside where they go
+    const D3D11_BOX b{edge(x0 - room, g_sx, w), edge(y0 - room, g_sy, h), 0, edge(x1 + room, g_sx, w), edge(y1 + room, g_sy, h), 1};
+    if (part && b.left < b.right && b.top < b.bottom) ctx->CopySubresourceRegion(t.copy.p, 0, b.left, b.top, 0, t.tex.p, 0, &b);
+    else ctx->CopyResource(t.copy.p, t.tex.p);
+}
 void draw(const Loaded& l, const Frame::Step& step, bool moving) {
     const DrawState& s = step.state;
     Target& t = target(s.target, s.target_width);
@@ -490,10 +510,22 @@ void draw(const Loaded& l, const Frame::Step& step, bool moving) {
         if (it == g_targets.end()) return;
         Target& from = it->second;
         views[0] = from.srv.p;
-        if (&from == &t) { ctx->CopyResource(from.copy.p, from.tex.p); views[0] = from.copy_srv.p; }
+        if (&from == &t) {
+            const Vertex& v = l.f.vertices[step.first];     // a piece from elsewhere in the picture needs all of it
+            if (std::fabs(v.s / v.q * (float)s.texture_width - v.x) < 6 && std::fabs(v.t / v.q * (float)s.texture_height - v.y) < 6) copy_picture(t, l, step);
+            else ctx->CopyResource(t.copy.p, t.tex.p);
+            views[0] = t.copy_srv.p;
+        }
         c.uv[0] = (float)s.texture_width / from.width; c.uv[1] = (float)s.texture_height / kTargetHeight;
+        // The console looks at a pixel's corner, this renderer at its middle. For the world that is no difference, but a
+        // piece of the picture copied onto itself would land half a pixel off.
+        c.pad[0] = 0.5f / (float)s.texture_width; c.pad[1] = 0.5f / (float)s.texture_height;
+        // Characters are outlined by copying their shape (the picture's alpha) four times, a third of a pixel off towards
+        // each corner. The console's coarse pixels make a line one pixel wide of that; finer ones need a push to get there.
+        const float push = 0.25f * std::max(0.0f, 1 - 1 / g_sy);
+        if (&from == &t && s.write_mask == 8 && s.linear) { c.spread[0] = push * g_sy / g_sx / (float)from.width; c.spread[1] = push / (float)kTargetHeight; }
     }
-    if (s.dest_alpha_test) { ctx->CopyResource(t.copy.p, t.tex.p); views[1] = t.copy_srv.p; }
+    if (s.dest_alpha_test) { copy_picture(t, l, step); views[1] = t.copy_srv.p; }
     c.alpha_ref = s.alpha_ref; c.alpha0 = s.alpha0; c.alpha1 = s.alpha1; c.premultiply = s.premultiply;
     memcpy(c.fog_color, s.fog_color, sizeof c.fog_color);
     c.constant_factor = s.constant_factor;

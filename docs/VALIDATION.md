@@ -1,4 +1,4 @@
-# Final validation, 2026-12-28, version 0.19
+# Final validation, 2026-12-28, version 0.20
 
 "Automatic" means a test in `tests` that can be repeated. "By hand" means that only a person can settle it.
 
@@ -17,7 +17,10 @@
 | Sound | Measured, not listened to | Decoding and interpolation checked by numbers (`guest_math_test`); level compared with 0.14. **Open, by hand** |
 | Free camera | Automatic only | Turning, forward at six angles, walls, a random player in all 13 levels (`camera_test.ps1`). **Open, by hand**: the feel, and a level played through with it |
 | Buttons shown in the game | Yes | In the real window: they change within five pictures (`window_test.ps1`). **Open, by hand**: with a physical controller |
-| Free camera while a target is held | Yes | The right stick changes the target (`scene_test.ps1`). The flick of the mouse: arithmetic only (`mouse_test`) |
+| Changing target | Yes | The right stick and L2 in a level with several enemies (`scene_test.ps1`); swipes of the mouse in the real window become one push each (`window_test.ps1`, `mouse_test`). **Open, by hand**: the feel of a swipe in a fight |
+| Outlines | Yes | Pixels of a test shape (`drawing_test`); PK from eight angles, compared with play recorded from the console (`DEMO.PSS`) |
+| Render distance | Yes | The engine's own mark on a far coin and a far enemy (`scene_test.ps1`) |
+| Sharper signs | Yes | Panel, menu and texts looked at; a test shape (`drawing_test`) |
 | Hands and heads stay on their bodies | Yes | Compared with play recorded from the console (`DEMO.PSS` on the disc): the hand stays on the sleeve in every picture of a jump. In between, pictures of the worst moments before and after (`scene_test.ps1`) |
 | Enemy's figure and number in wide views | One enemy | The Coolflame of the first level, in four shapes of the picture and with the free camera at three angles. Other enemies use the same scene but were not reached |
 | Skipping scenes and films | Yes | In the real window: the entrance of Zondag with its sign and ring; the first two films with one press of the controller, Esc, Space, the left button (`window_test.ps1`). Without a window: ends of levels, the ends of Zoster and Zondag, a short press skips nothing (`scene_test.ps1`). All scenes met in one continuous game and by automatic players were recognised, and holding a target or looking around is not taken for one. |
@@ -26,7 +29,7 @@
 | Points, lines, the console's mixing of lines | Yes | Pixels of a test picture (`drawing_test`) |
 | Speed | Yes | 1920x1080: 59.9 steps per second always; 60, 90, 142 and 144 pictures per second as set (`speed_test.ps1`). With another game running beside it, 144 dropped at times to about 70 to 120; the game's own speed did not change |
 | **Launcher** | | |
-| Navigation, layout of the sketch, all pages, erasing achievements | Yes | About 240 scripted steps, pictures looked at (`launcher_test.ps1`) |
+| Navigation, layout of the sketch, all pages, erasing achievements | Yes | About 250 scripted steps, pictures looked at (`launcher_test.ps1`) |
 | STOP closes the game cleanly | Yes | `launcher_test.ps1`. The way out for a game that does not answer was not provoked |
 | PLAY checks and starts the game | Yes | Also with a missing program, a program that ends at once, a missing installation |
 | Settings reach the game | Yes | Window, sound device, card, mod, limit of pictures, texture filter |
@@ -47,5 +50,5 @@
 ## Why this is a release candidate
 
 The brief asks for a final program only when the game is finished and checked. Nothing known is broken or missing, but the open lines
-above cannot be settled by a machine. So the program is called 0.19, not 1.0. It becomes 1.0 when the story has been played through and a
+above cannot be settled by a machine. So the program is called 0.20, not 1.0. It becomes 1.0 when the story has been played through and a
 real achievement has been unlocked.

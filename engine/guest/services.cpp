@@ -331,6 +331,41 @@ void hle_rpc_call(Ctx& c) {
 
 // Before the engine sets its perspective: left, right, bottom, top are widened here, so that its own
 // tests of what is in view follow.
+// Scenes ask a figure to get into a pose with the movement that leads to it, also when it holds that pose already: the
+// first enemy of the game aims, stands up for a quarter of a second and aims again. There the movement is left out. In a
+// fight it stays, since it tells the player that a shot is coming. Only for whoever can fight, and not in the films of
+// figures: the script of Zondag's entrance waits for such a movement to end, and without it the film is over at once.
+void hle_new_action(Ctx& c) {                   // (object in the scene, state wanted): animation at +50, state that follows by itself at +64
+    static const bool tell = getenv("PK_POSES");
+    static std::map<u32, u32> left_out;         // figures for whom it was, and the state asked for: scripts ask again in every picture, also after the scene
+    const auto good = [](u32 a) { return a >= 0x100000 && a < RAM_SIZE - 256 && !(a & 3); };
+    const u32 who = c.r[4].uw[0], wanted = c.r[5].uw[0];
+    if (who == 0xCA4A18) return;                // the hero himself: how he runs into a level decides where he stands afterwards
+    const auto it = left_out.find(who);
+    const bool again = it != left_out.end() && it->second == wanted;
+    if (it != left_out.end() && !again) left_out.erase(it);
+    static const bool off = getenv("PK_AS_WRITTEN");       // tests: scenes exactly as they are written
+    if (off || (!tell && !again && !camera_scene())) return;
+    if (c.r[31].uw[0] != 0x2474cc || camera_film()) return;     // asked for by Proc_ChangeAction
+    if (!good(who) || rd<u32>(who) != 2 || !good(wanted) || !good(rd<u32>(who + 4)) || !good(rd<u32>(rd<u32>(who + 4))) || !good(rd<u32>(rd<u32>(who + 4) + 4)) || rd<u8>(rd<u32>(rd<u32>(who + 4) + 4) + 0x1d) < 5) return;
+    const u32 now = rd<u32>(rd<u32>(rd<u32>(who + 4)) + 4), after = rd<u32>(wanted + 0x64);
+    if (!good(now) || !good(after) || now == wanted || after == wanted || rd<u32>(now + 0x50) != rd<u32>(after + 0x50) || rd<u32>(wanted + 0x50) == rd<u32>(after + 0x50)) return;
+    if (tell && !again) printf("pose: '%s' asked for '%s' and '%s' at %llu, %s\n", rt_guest_string(now, 40).c_str(), rt_guest_string(wanted, 40).c_str(), rt_guest_string(after, 40).c_str(), (unsigned long long)kernel_vblanks(), camera_scene() ? "in a scene" : "in play");
+    if (!again && !camera_scene()) return;
+    left_out[who] = wanted;
+    c.r[5].sd[0] = (s32)after;
+}
+// Each object has a distance beyond which the engine stops it, to save time: green coins stand still 30 units from the
+// camera. The scenery has no such limit. Whatever can fight (more hit points than the few every thing has) keeps its own
+// distance, or enemies would wake up earlier than their level intends.
+static float g_distance = 1;                    // times the game's own; 0: no limit
+void world_distance(float times) { g_distance = times; }
+void hle_far_limit(Ctx& c) {                    // (the object's standard data) -> limit; also asked by scripts, who get their own number
+    constexpr u32 kTooFar = 0x1ab978;           // the place that compares it
+    const u32 a = c.r[4].uw[0], limit = rd<u8>(a + 0x37);
+    const bool mine = c.r[31].uw[0] == kTooFar && rd<u8>(a + 0x1d) < 5;
+    c.r[2].sd[0] = !mine ? (s32)limit : g_distance > 0 ? (s32)((float)limit * g_distance) : 1 << 20;
+}
 void hle_frustum(Ctx& c) {
     const float wide = g_flat_map ? 1 : render_widening(), margin = render_margin();
     c.f[12].f *= wide * (1 + margin); c.f[13].f *= wide * (1 + margin);

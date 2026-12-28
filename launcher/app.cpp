@@ -242,7 +242,9 @@ void App::captured(const std::string& name, bool pad) {
         const std::string k = i.key;
         if (k != capture && k.starts_with(pad ? "pad_" : "key_") && draft.get(k) == name) {
             draft.set(k, old);
-            tell(tr("That one was already used: the two changed places.", "Era già in uso: i due comandi si sono scambiati."));
+            static const char* const idle[] = {"l1", "l3", "r3", "select"};      // the game has no use for these, and the page does not show them
+            const bool shown = std::none_of(std::begin(idle), std::end(idle), [&](const char* s) { return k == std::string(pad ? "pad_" : "key_") + s; });
+            if (shown) tell(tr("That one was already used: the two changed places.", "Era già in uso: i due comandi si sono scambiati."));
         }
     }
     draft.set(capture, name);
