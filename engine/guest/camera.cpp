@@ -14,7 +14,7 @@
 #include <cstdio>
 
 namespace {
-constexpr u32 HERO = 0xCA4688, HERO_OBJECT = 0xCA4608;      // the actor and its object in the scene
+constexpr u32 HERO = 0xCA4A98, HERO_OBJECT = 0xCA4A18;      // the actor and its object in the scene
 constexpr u32 kRay = 0x2140e0, kRayFrom = 0x6093f0, kRayAlong = 0x6093e0, kRayHit = 0x6093d0;
 constexpr float kPi = 3.14159265f, kDistance = 8.6f, kNearest = 1.1f, kFromWall = 0.45f, kLow = -0.35f, kHigh = 1.2f, kStart = 0.33f, kEyes = 2.2f;
 

@@ -49,6 +49,19 @@ function Different($a, $b) {
 Check 'pictures of the buttons were made' (@(Get-ChildItem "$dir\buttons*.png").Count -eq 3)
 $log = Get-Content "$r\logs\game.log" -Raw
 Check 'the free camera is on when the settings say so' $log.Contains('camera: free')
+# films: half a second of the button does nothing, a second and a half skips
+$ini = "$r\config\game.ini"
+[IO.File]::WriteAllText($ini, ([IO.File]::ReadAllText($ini) -replace 'videos = 0', 'videos = 1'), $u)
+$env:PK_TEST_USE = '100:key,130:hold=30,220:hold=90,420:hold=90'; $env:PK_PHOTOS = '250,600'; $env:PK_PHOTO_DIR = $dir -replace '\\', '/'
+$p = Start-Process build\dev\pk_game_dev.exe -ArgumentList "`"$r`"" -PassThru
+$null = $p.Handle
+foreach ($k in 'PK_TEST_USE', 'PK_PHOTOS', 'PK_PHOTO_DIR') { Remove-Item "Env:$k" }
+$end = (Get-Date).AddSeconds(30)
+while (-not (Test-Path "$dir\600.png") -and (Get-Date) -lt $end -and -not $p.HasExited) { Start-Sleep -Milliseconds 200 }
+[void]$p.CloseMainWindow()
+if (-not $p.WaitForExit(8000)) { $p.Kill() }
+$films = @([regex]::Matches((Get-Content "$r\logs\game.log" -Raw), "video: '\\VIDEOS\\(\w+)\.PSS' track \d+, (\d+) pictures[^\n]*stopped by the player"))
+Check "a film is skipped by holding the button, not by a short press ($(@($films | ForEach-Object { "$($_.Groups[1].Value) after $($_.Groups[2].Value) pictures" }) -join ', '))" ($films.Count -eq 2 -and [int]$films[0].Groups[2].Value -gt 100)
 Remove-Item "$r\assets\extracted\disc\game.bin" -Confirm:$false -ErrorAction SilentlyContinue      # a link made by this test
 "$script:checks checks, $script:bad failures; pictures in $dir"
 exit $script:bad

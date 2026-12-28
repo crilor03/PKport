@@ -26,6 +26,7 @@ std::string words(const std::string& t) {
     if (t == "lost") return tr("Connection lost. Your unlocks are kept and will be sent later.", "Connessione persa. I tuoi sblocchi sono conservati e saranno inviati dopo.");
     if (t == "back") return tr("Connected again: your unlocks have been sent.", "Di nuovo connesso: i tuoi sblocchi sono stati inviati.");
     int a = 0, b = 0;
+    if (sscanf(t.c_str(), "earlier %d", &a) == 1) return std::to_string(a) + tr(" achievements from your saved game. The list is in the launcher.", " obiettivi dalla tua partita salvata. L'elenco \u00e8 nel launcher.");
     if (sscanf(t.c_str(), "loaded %d %d", &a, &b) == 2)
         return b ? std::to_string(a) + tr(" of ", " di ") + std::to_string(b) + tr(" achievements unlocked. Casual mode.", " obiettivi sbloccati. Modalità casual.") : std::string(tr("The set has no achievements yet.", "Non ci sono ancora obiettivi."));
     return t;
@@ -46,11 +47,15 @@ void draw(Canvas& c, const Popup& p) {
     c.box(r, Color{0, 0.055f, 0.1f, 0.94f}, 16);
     c.fade({r.x, r.y, r.w, r.h}, Color{0, 0.45f, 0.2f, 0.45f}, Color{0, 0.2f, 0.15f, 0.05f}, false, 16);
     c.frame(r, edge, 2, 16);
-    const std::filesystem::path f = p.badge.empty() ? std::filesystem::path() : pk::ra::badge_file(g_root, p.badge);
+    std::string own;
+    float part[4];
+    const bool ours = pk::ra::own_picture(p.badge, own, part);
+    const std::filesystem::path f = p.badge.empty() || ours ? std::filesystem::path() : pk::ra::badge_file(g_root, p.badge);
     std::error_code e;
     const Rect b = {16, (h - pic) / 2, pic, pic};
     std::filesystem::path name = f;
-    if (f.empty() || !std::filesystem::exists(f, e) || !c.picture(pk::utf8(name.replace_extension()), b, 1, {0, 0, 1, 1}, 8))
+    if (ours && c.picture(own, b, 1, {part[0], part[1], part[2], part[3]}, 8)) c.frame(b, unlock ? yellow : edge, 1.5f, 8);
+    else if (f.empty() || !std::filesystem::exists(f, e) || !c.picture(pk::utf8(name.replace_extension()), b, 1, {0, 0, 1, 1}, 8))
         c.icon(p.kind == Popup::Warning ? Icon::Warning : Icon::Trophy, b.x + pic / 2, b.y + pic / 2, 50, edge, 3);
     else c.frame(b, unlock ? yellow : edge, 1.5f, 8);
     const float x = b.x + pic + 16, right = unlock && p.points ? 66.0f : 14.0f, tw = w - x - right;
@@ -81,7 +86,7 @@ void run() {
             p = q.front();
             q.pop_front();
         }
-        if (!p.badge.empty()) pk::ra::fetch_badge(g_root, p.badge);     // kept on this computer afterwards
+        if (!p.badge.empty() && !p.badge.starts_with("art:")) pk::ra::fetch_badge(g_root, p.badge);     // kept on this computer afterwards
         if (!show) continue;
         while (render_overlay_busy()) std::this_thread::sleep_for(std::chrono::milliseconds(50));
         draw(c, p);

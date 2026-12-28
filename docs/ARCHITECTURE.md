@@ -15,7 +15,9 @@ user's CHD -> extract_disc.py -> code_survey.py -> recompile.py     -> C++ -> cl
 | `engine/guest/memcard.cpp` | Memory card service backed by a Windows folder |
 | `engine/guest/pad.cpp` | Controller service with a replaceable input source |
 | `engine/guest/sound.cpp` | Replaces the Ubisoft sound modules: files, samples, voices, streams, mixing to 48 kHz |
-| `engine/guest/camera.cpp` | The free camera |
+| `engine/guest/camera.cpp` | The free camera; tells when a scene is running |
+| `engine/guest/skip.cpp` | Holding a button to skip scenes, texts and films |
+| `engine/achievements/` | `ra.cpp` and `session.cpp`: RetroAchievements. `here.cpp`: the list and the unlocks of this computer |
 | `engine/guest/voice.h` | The sound chip's decoding and its curve between samples |
 | `engine/guest/overrides.txt` | Original library functions replaced by native ones |
 | `engine/gfx/frontend.cpp` | Reads the game's vertex and drawing lists, runs the translated vertex programs |
@@ -23,7 +25,7 @@ user's CHD -> extract_disc.py -> code_survey.py -> recompile.py     -> C++ -> cl
 | `engine/gfx/render_d3d11.cpp` | Direct3D 11 renderer. Knows nothing about the console |
 | `engine/media/` | MPEG-2 decoder and video player, written for this project |
 | `engine/app/main.cpp` | The game window: SDL3 for window, input and sound output |
-| `engine/app/prompts.cpp` | Pictures of the player's own buttons |
+| `engine/app/prompts.cpp` | Pictures of the player's own buttons, the sign for skipping |
 | `engine/app/mouse.h` | Aiming with the mouse |
 | `engine/guest/boot_probe.cpp` | Development tool without a window: tests, pictures, sound recording |
 

@@ -386,6 +386,8 @@ void rt_syscall(Ctx& c) {
         Thread& t = g_threads[1];
         t.gp = a0; t.stack_size = a2;
         t.stack = a1 == 0xffffffffu ? RAM_SIZE - a2 : a1;
+        // The command line: how many words, where they are, the words. RetroAchievements tells the disc by it.
+        if (a3) { wr<u32>(a3, 1); wr<u32>(a3 + 4, a3 + 0x44); u32 at = a3 + 0x44; for (const char* s = "cdrom0:\\SLUS_204.78;1"; ; s++) { wr<u8>(at++, (u8)*s); if (!*s) break; } }
         ret((s32)(t.stack + a2 - 0x2a0));
         break;
     }

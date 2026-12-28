@@ -338,6 +338,18 @@ void run_pictures(const Data& d) {
     for (u32 n : d.sizes) { scene_packet(p, n); p += n; }
 }
 
+// The game starts the drawing of a picture and only then brings the matrices of everything that moves up to date. The
+// console's transfer comes to them a moment later and finds the new ones. So the picture's list is read when that work
+// is done (hle_list_ready), or at the latest when anything else happens to the graphics.
+bool g_list_waits = false;
+u64 g_lists_ready, g_lists_early;
+void start(u32 base);
+void start_list() {
+    if (!g_list_waits) return;
+    g_list_waits = false;
+    g_lists_early++;
+    start(kVif1);
+}
 void start(u32 base) {
     Channel& ch = g_channels[base];
     if (g_threads_on && base == kVif1) {
@@ -367,11 +379,14 @@ void start(u32 base) {
 }
 } // namespace
 
+void gfx_list_ready() { if (g_list_waits) { g_lists_ready++; g_lists_early--; start_list(); } }
 void gfx_submit(std::function<void()> job) {
+    start_list();
     if (!g_threads_on) return job();
     g_vertices.add([job = std::move(job)]() mutable { draw_job(std::move(job)); });
 }
 void gfx_finish() {
+    start_list();
     if (!g_threads_on) return;
     g_vertices.finish();
     g_drawing.finish();
@@ -394,6 +409,7 @@ void gfx_poll() {
 }
 void gfx_load(double& vertices, double& drawing) { vertices = g_vertices.spent * 1e-6; drawing = g_drawing.spent * 1e-6; }
 void gfx_wait(u32 ms) {             // until a transfer ends, at most this long
+    start_list();
     std::unique_lock l(g_ended_lock);
     g_ended_signal.wait_for(l, std::chrono::milliseconds(ms), [] { return g_any_ended.load(); });
 }
@@ -401,7 +417,12 @@ void gfx_dma_write(u32 addr, u32 v) {
     u32 base = addr & ~0xf0u & 0xffffff00u;
     Channel& ch = g_channels[base];
     switch (addr & 0xff) {
-    case 0x00: ch.chcr = v; if (v & 0x100) start(base); break;
+    case 0x00:
+        start_list();
+        ch.chcr = v;
+        if (base == kVif1 && v == 0x145) g_list_waits = true;       // a chain of a whole picture
+        else if (v & 0x100) start(base);
+        break;
     case 0x10: ch.madr = v; break;
     case 0x20: ch.qwc = v & 0xffff; break;
     case 0x30: ch.tadr = v; break;
@@ -411,6 +432,7 @@ void gfx_dma_write(u32 addr, u32 v) {
     }
 }
 u32 gfx_dma_read(u32 addr) {
+    start_list();
     gfx_poll();
     Channel& ch = g_channels[addr & 0xffffff00u];
     switch (addr & 0xff) {
@@ -472,6 +494,7 @@ u8* gfx_vu0_memory() { return g_vu0.mem.data(); }
 u8* gfx_vu1_memory() { return g_vu1.mem.data(); }
 
 void gfx_report() {
+    printf("  pictures' lists read with fresh matrices: %llu, others %llu\n", (unsigned long long)g_lists_ready, (unsigned long long)g_lists_early);
     gfx_poll();
     printf("graphics: %llu vertex program outputs, %llu direct packets, untranslated programs %zu\n",
            (unsigned long long)g_kicks, (unsigned long long)g_packets, g_missing.size());

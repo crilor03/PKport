@@ -44,7 +44,7 @@ public:
     void go(Page p);
     Page page = Page::Home;
     std::string entry;                              // text being typed
-    bool typing() const { return dialogs.empty() ? page == Page::Achievements && !account_known && ui.focus.starts_with("ra:") : dialogs.back().entry; }
+    bool typing() const { return dialogs.empty() ? page == Page::Achievements && ra_form && ui.focus.starts_with("ra:") : dialogs.back().entry; }
     std::string transcript;                         // every message shown, for tests
 
 private:
@@ -110,7 +110,11 @@ private:
     // achievements
     bool account_known = false;
     pk::ra::Account account;                        // name only; the key stays in its file
-    pk::ra::Known known;
+    pk::ra::Known known;                            // the site's list, once it has been heard
+    pk::ra::Known own;                              // this computer's
+    pk::ra::Here here;
+    bool ra_form = false, ra_own = false;           // the login is open; this computer's list is wanted though the site's is there
+    fs::file_time_type here_time{};
     pk::ra::State playing;                          // what the running game says
     std::string ra_user, ra_password, ra_note;
     bool ra_note_bad = false, sync_new = false;
@@ -120,7 +124,7 @@ private:
     struct Sync { std::atomic<int> stage{0}; std::atomic<bool> stop{false}; pk::ra::Result result{}; pk::ra::Known known; std::string message; };     // 1: list here, 2: pictures too
     std::shared_ptr<Sync> sync;
     void read_achievements(), synchronise(), synchronised(), log_in();
-    void login_form(Rect r), achievement_row(Rect r, const pk::ra::Item& i);
+    void login_form(Rect r), achievement_row(Rect r, const pk::ra::Item& i), read_here();
     // pictures from the player's disc
     struct Art { std::atomic<int> done{0}, made{0}; std::atomic<bool> finished{false}; };
     std::shared_ptr<Art> art;

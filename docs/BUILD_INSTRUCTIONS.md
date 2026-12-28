@@ -57,6 +57,11 @@ Then `tests\package_test.ps1` tries the package as a new player would.
 (draw list of one picture) and `PK_PROFILE` (from,to in seconds). `PK_SPEED=0` is virtual time: as fast as possible and
 repeatable. `bot:<number>` in place of the buttons is an automatic player. `PK_DUMP_RAM` saves the game memory,
 `PK_ASPECT`, `PK_SCALE` and `PK_BETWEEN` try the picture options, `PK_WATCH` lists the code that uses an address, `PK_STICK` holds the sticks and prints the camera, `PK_FILTER` picks the texture filter, `PK_MODS` names a folder with mods and config, `PK_DUMP` copies textures and sounds, `PK_POKE` and `PK_GO` change a value or move the hero, `PK_TOUR` follows a script such as `tests/playthrough.txt`.
+`PK_END` ends the run after a picture, `PK_CAMERA` and `PK_CAMERA_FROM` use the free camera, `PK_WHERE` and `PK_HUD` print where the hero
+is and when scenes run, `PK_NOTES` prints changes of the game's progress in memory, `PK_JUDGE` judges achievements in a folder, `PK_MARKS`
+prints where a target is marked, `PK_CHECK` lists places where a picture moved back is not the one before, `PK_HURRY` runs scenes ahead.
+
+The programs' icon is made from `assets\processed\launcher\medal.png` when that is there (`tools\scripts\make_icon.ps1`), into `build\pk.ico`.
 
 rcheevos 12.5.0 (MIT licence) goes in `third_party\rcheevos`: tag `v12.5.0` of
 `https://github.com/RetroAchievements/rcheevos`, commit `1433173220a7eaede6a9ed7a18e94117be1821e0`.

@@ -30,18 +30,18 @@ WLD2LV3 1900  go 38.75 498.26 1.34
 WLD2LV3 2200  tap cross 75
 
 # The fight has three parts; each poke puts the boss script in the state that follows a won part.
-BOSS6   1000  poke 1183b18 116fb28
-BOSS6   2400  poke 1183f7c 0
-BOSS6   2400  poke 1183f80 0
-BOSS6   2400  poke 1183f88 0
-BOSS6   2400  poke 1183b18 116fb28
-BOSS6   4200  poke 1190b00 1184188
-BOSS6   6400  poke 1183b18 116fb28
+BOSS6   1000  poke 1183f28 116ff38
+BOSS6   2400  poke 118438c 0
+BOSS6   2400  poke 1184390 0
+BOSS6   2400  poke 1184398 0
+BOSS6   2400  poke 1183f28 116ff38
+BOSS6   4200  poke 1190f10 1184598
+BOSS6   6400  poke 1183f28 116ff38
 BOSS6   4600  tap cross 75
 
 # The door at the end of the next world wants 40 collected items: the 60 of the whole game are marked as found.
-WLD3LV1 1000  poke d02a40 ffffffff
-WLD3LV1 1000  poke d02a44 ffffffff
+WLD3LV1 1000  poke d02e50 ffffffff
+WLD3LV1 1000  poke d02e54 ffffffff
 WLD3LV1 1900  go 290.29 -266.44 127.77
 WLD3LV1 2200  tap cross 75
 WLD3LV2 1900  go 673.15 865.82 -183.96
@@ -54,4 +54,4 @@ WLD4LV1 2700  go -110.21 808.93 117.61
 WLD4LV1 3100  tap cross 75
 
 # Last enemy beaten; then scenes, final video, credits, menu.
-ZONMAP  1900  poke 119d8a8 117b55c
+ZONMAP  1900  poke 119dcb8 117b96c

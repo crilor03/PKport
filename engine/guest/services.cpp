@@ -1,4 +1,5 @@
 // Native replacements for the device services the game reaches through RPC.
+#include "frontend.h"
 #include "mod_layer.h"
 #include "render.h"
 #include "runtime.h"
@@ -290,6 +291,20 @@ void hle_printf(Ctx& c) {
     printf("game: %s%s", o.c_str(), o.empty() || o.back() != '\n' ? "\n" : "");
     ret(c, (s64)o.size());
 }
+// The C library takes a kilobyte for its output when it prints for the first time. Nobody reads it here, but without it
+// everything the game loads later would lie 0x410 lower than on the console, where RetroAchievements looks for it.
+void hle_libc_printf(Ctx& c) {
+    constexpr u32 kMalloc = 0x123e00, kState = 0x3303fc;
+    static bool first = true;
+    if (first) {
+        first = false;
+        const Ctx keep = c;
+        c.r[4].sd[0] = (s32)rd<u32>(kState); c.r[5].sd[0] = 0x400;
+        rt_dispatch(c, kMalloc);
+        c = keep;
+    }
+    hle_printf(c);
+}void hle_list_ready(Ctx&) { gfx_list_ready(); }
 void hle_rpc_bind(Ctx& c) {
     wr<u32>(arg(c, 0) + 36, arg(c, 1));         // the server field doubles as our service id
     ret(c, 0);

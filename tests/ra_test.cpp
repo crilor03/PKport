@@ -144,7 +144,8 @@ static void rules(const fs::path& root) {
     for (size_t i = 0; (i = log.find("UA=", i)) != std::string::npos; i++) { lines++; same += log.compare(i, agent.size(), agent) == 0; }
     check(lines > 5 && lines == same && ra::user_agent().starts_with("PK-OutOfTheShadows-PC/") && has(ra::user_agent(), "rcheevos/"), "every request carries the same name of this program");
     ra::forget_account(root);
-    check(!ra::load_account(root, a) && !ra::load_known(root, seen) && ra::synchronise(root, k, message) == ra::Result::LoginNeeded, "logging out forgets the account");
+    check(!ra::load_account(root, a) && ra::synchronise(root, k, message) == ra::Result::LoginNeeded, "logging out forgets the account");
+    check(ra::load_known(root, seen) && seen.user.empty() && !seen.items.empty() && !seen.unlocked() && !seen.items[0].conditions.empty(), "the list stays, without what the account had unlocked");
 }
 
 int main(int argc, char** argv) {

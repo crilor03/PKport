@@ -14,7 +14,7 @@ $mb = [math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB, 1)
 Check "the package has what it needs ($($files.Count) files, $mb MB)" (-not ('PK Launcher.exe', 'PKGame.exe', 'SDL3.dll', 'tools\mame\chdman.exe', 'config\game.ini', 'mods\README.txt', 'docs\README.md', 'docs\VALIDATION.md', 'licenses\SDL3.txt', 'licenses\rcheevos.txt', 'licenses\MAME chdman.txt', 'READ ME FIRST.txt' | Where-Object { -not (Test-Path "$p\$_") }))
 $own = @{}
 Get-ChildItem assets\extracted\files -Recurse -File | ForEach-Object { $own[(Get-FileHash $_.FullName -Algorithm MD5).Hash] = 1 }
-Check 'no file of the disc is inside, and no picture made from it' (-not ($files | Where-Object { $own.ContainsKey((Get-FileHash $_.FullName -Algorithm MD5).Hash) -or $_.Extension -in '.png', '.wav', '.token' }))
+Check 'no file of the disc is inside, and no picture but the programs'' icon' (-not ($files | Where-Object { $own.ContainsKey((Get-FileHash $_.FullName -Algorithm MD5).Hash) -or $_.Extension -in '.png', '.wav', '.token' }))
 $program = Get-ChildItem assets\extracted\files -Filter 'SLUS_204.78' | ForEach-Object { [IO.File]::ReadAllBytes($_.FullName) }
 $game = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("$p\PKGame.exe"))
 $latin = [Text.Encoding]::GetEncoding(28591)
@@ -25,8 +25,8 @@ $chd = Get-ChildItem $root -Filter *.chd | Select-Object -First 1
 $before = $chd.LastWriteTimeUtc
 $open = [bool](Get-Process PKGame, pk_game_dev -ErrorAction SilentlyContinue)
 $lines = @('see INSTALL', 'blocked play', "disc $($chd.FullName)", 'wait The game is ready.', 'wait pictures made: 14', "shot $root\temp\report\release_home.png",
-    'click nav:achievements', 'see LOG IN', 'click nav:mods', 'see NO MODS YET', 'click nav:saves', 'click nav:settings', 'click nav:home')
-if (-not $open) { $lines += 'click play', 'wait The game is running', 'pause 7000', 'start', 'pause 3000', 'start', 'pause 4000', 'start', 'pause 4000', 'start', 'pause 12000', 'close', 'wait Welcome back.', 'click nav:saves', 'see PK' }
+    'click nav:achievements', 'see Out of the Observatory', 'click ra:connect', 'see LOG IN', 'click ra:back', 'click nav:mods', 'see NO MODS YET', 'click nav:saves', 'click nav:settings', 'click nav:home')
+if (-not $open) { $lines += 'click play', 'wait The game is running', 'pause 6000', 'skip', 'pause 1500', 'skip', 'pause 3000', 'start', 'pause 3000', 'start', 'pause 12000', 'close', 'wait Welcome back.', 'click nav:saves', 'see PK' }
 New-Item -ItemType Directory -Force temp\report | Out-Null
 $ini = "$p\config\game.ini"
 [IO.File]::WriteAllText($ini, ([IO.File]::ReadAllText($ini) -replace '(?m)^language = \w+', 'language = en' -replace '(?m)^volume_master = \S+', 'volume_master = 0'))
@@ -41,7 +41,7 @@ if ($open) { 'note  PLAY was not tried: the game is already open' } else { $t = 
 Check 'the disc image was only read' ((Get-Item $chd.FullName).LastWriteTimeUtc -eq $before)
 # the real window, from dist: uses the data of the project folder
 $w = Start-Process "$root\dist\PK Launcher.exe" -PassThru
-$end = (Get-Date).AddSeconds(8)
+$end = (Get-Date).AddSeconds(20)
 while (-not $w.MainWindowHandle -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100; $w.Refresh() }
 Start-Sleep 1
 Check 'the launcher in dist opens its window and closes' ($w.MainWindowTitle -eq 'PK Launcher' -and $w.CloseMainWindow() -and $w.WaitForExit(5000) -and $w.ExitCode -eq 0)

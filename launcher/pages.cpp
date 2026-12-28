@@ -459,6 +459,7 @@ void App::setting_rows(Rect r) {
     float y = in.y;
     const float x = in.x, w = in.w, cx = x + w * 0.5f, cw = w * 0.5f - 4;
     const std::string pre = "set" + std::to_string(tab) + ":";
+    const float row = tab == 0 ? 49.0f : 60.0f;                 // the first page shows all of its rows at once
     auto label = [&](const char* name, const char* help) {
         body(name, {x, y + (help ? 0.0f : 7.0f), w * 0.48f, 24}, 17, white, Align::Left, true, true);
         if (help) body(help, {x, y + 23, w * 0.48f, 0}, 13.5f, soft);
@@ -470,26 +471,26 @@ void App::setting_rows(Rect r) {
         for (size_t i = 0; i < list.size(); i++) if (list[i].value == now) k = i;
         if (k == list.size()) list.push_back({now, now});       // a value written by hand in the file
         if (int d = ui.stepper(pre + key, {cx, y, cw, 38}, list[k].name)) draft.set(key, list[(k + list.size() + (size_t)(d + (int)list.size())) % list.size()].value);
-        y += 60;
+        y += row;
     };
     auto flag = [&](const char* key, const char* name, const char* help) {
         label(name, help);
         if (ui.toggle(pre + key, {cx, y + 3, 62, 32}, draft.on(key))) draft.set(key, draft.on(key) ? "0" : "1");
         body(draft.on(key) ? tr("On", "Sì") : tr("Off", "No"), {cx + 76, y + 3, 60, 32}, 16, draft.on(key) ? yellow : soft, Align::Left, true, true);
-        y += 60;
+        y += row;
     };
     auto slide = [&](const char* key, const char* name, const char* help, float most) {
         label(name, help);
         float v = std::clamp((float)draft.number(key) / most, 0.0f, 1.0f);
         if (ui.slider(pre + key, {cx, y + 2, cw - 70, 34}, v, (int)std::lround(most * 20))) { char t[16]; snprintf(t, sizeof t, "%g", std::round(v * most * 1000) / 1000); draft.set(key, t); }
         body(std::to_string((int)std::lround(draft.number(key) * 100)) + "%", {cx + cw - 58, y + 2, 58, 34}, 16, yellow, Align::Right, true, true);
-        y += 60;
+        y += row;
     };
     if (tab == 0) {
         label(tr("Window", "Finestra"), tr("Alt+Enter or F11 changes it while playing", "Alt+Invio o F11 la cambia mentre giochi"));
         const bool full = draft.on("fullscreen");
         if (ui.stepper(pre + "fullscreen", {cx, y, cw, 38}, full ? tr("Full screen, borderless", "Schermo intero senza bordi") : tr("Window", "Finestra"))) draft.set("fullscreen", full ? "0" : "1");
-        y += 60;
+        y += row;
         label(tr("Window size", "Dimensione della finestra"), full ? tr("Full screen uses the screen's own size", "A schermo intero si usa quella dello schermo") : nullptr);
         std::vector<std::pair<int, int>> list = sizes;
         const std::pair<int, int> now{(int)draft.number("window_width"), (int)draft.number("window_height")};
@@ -501,18 +502,18 @@ void App::setting_rows(Rect r) {
             draft.set("window_width", std::to_string(s.first));
             draft.set("window_height", std::to_string(s.second));
         }
-        y += 60;
+        y += row;
         std::vector<Choice> screens = {{"0", tr("Main screen", "Schermo principale")}};
         for (size_t i = 0; i < monitors.size(); i++) screens.push_back({std::to_string(i + 1), monitors[i]});
         pick("monitor", tr("Screen", "Schermo"), nullptr, screens);
         pick("aspect_ratio", tr("Shape of the picture", "Proporzioni dell'immagine"), tr("Wider shapes show more of the world", "Quelle più larghe mostrano più mondo"), {{"auto", tr("As the window", "Come la finestra")}, {"4:3", "4:3"}, {"16:10", "16:10"}, {"16:9", "16:9"}, {"32:15", "32:15"}});
         pick("frame_rate", tr("Pictures per second", "Fotogrammi al secondo"), tr("The game itself always runs at 60 steps", "Il gioco avanza sempre a 60 passi"), {{"auto", tr("As the screen", "Come lo schermo")}, {"60", "60"}, {"75", "75"}, {"90", "90"}, {"120", "120"}, {"144", "144"}, {"165", "165"}, {"240", "240"}, {"1000", tr("No limit (1000)", "Senza limite (1000)")}});
         flag("vsync", "V-Sync", tr("No torn pictures", "Evita immagini spezzate"));
+        pick("button_prompts", tr("Buttons shown in the game", "Pulsanti mostrati nel gioco"), tr("Automatic changes the moment you switch", "Automatici: cambiano appena cambi dispositivo"), {{"auto", tr("Automatic", "Automatici")}, {"xbox", tr("Xbox controller", "Controller Xbox")}, {"keyboard", tr("Keyboard and mouse", "Tastiera e mouse")}, {"console", tr("As on the console", "Come sulla console")}});
     } else if (tab == 1) {
         pick("render_scale", tr("Detail", "Dettaglio"), tr("Times the console's 640 × 448", "Volte la risoluzione della console, 640 × 448"), {{"auto", tr("As the window", "Come la finestra")}, {"1", tr("1× (as the console)", "1× (come la console)")}, {"2", "2×"}, {"3", "3×"}, {"4", "4×"}, {"6", "6×"}, {"8", "8×"}});
         pick("texture_filter", tr("Textures", "Texture"), tr("Clearer keeps distant surfaces sharp", "Più nitide anche in lontananza"), {{"original", tr("As the console", "Come la console")}, {"sharp", tr("Clearer", "Più nitide")}, {"pixel", tr("Visible pixels", "Pixel visibili")}});
         flag("tv_softness", tr("Television softness", "Morbidezza da televisore"), tr("The console mixes each line with the next", "La console mescola ogni riga con la successiva"));
-        pick("button_prompts", tr("Buttons shown in the game", "Pulsanti mostrati nel gioco"), tr("Automatic changes the moment you switch", "Automatici: cambiano appena cambi dispositivo"), {{"auto", tr("Automatic", "Automatici")}, {"xbox", tr("Xbox controller", "Controller Xbox")}, {"keyboard", tr("Keyboard and mouse", "Tastiera e mouse")}, {"console", tr("As on the console", "Come sulla console")}});
         flag("videos", tr("Films", "Filmati"), tr("Off skips the opening and closing films", "No salta i filmati iniziali e finali"));
     } else if (tab == 7) {
         const bool open = draft.get("camera") == "free";
@@ -522,8 +523,8 @@ void App::setting_rows(Rect r) {
         y += 60;
         slide("camera_speed", tr("Speed with the stick", "Velocità con la levetta"), nullptr, 3);
         flag("camera_invert", tr("Stick up and down swapped", "Levetta: su e giù invertiti"), nullptr);
-        body(tr("Right stick, or the mouse after a click in the game's window. Forward is always away from the camera. It stays inside walls, turns behind you while you hold R2, and leaves scenes and first person (R1) to the game. Off, the camera follows the level as on the console. The speed of the mouse is in its own page.",
-                "Levetta destra, oppure mouse dopo un clic nella finestra del gioco. Avanti è sempre lontano dalla telecamera. Resta dentro i muri, si mette alle tue spalle mentre tieni R2 e lascia al gioco le scene e la prima persona (R1). Se è spenta, segue il livello come sulla console. La velocità del mouse è nella sua pagina."), {x, y, w, 0}, 14.5f, soft);
+        body(tr("Right stick, or the mouse after a click in the game's window. Forward is always away from the camera. It stays inside walls. While you lock on a target, look around or watch a scene the game has it, and the stick or the mouse changes target; afterwards it is yours again. Off, the camera follows the level as on the console. The speed of the mouse is in its own page.",
+                "Levetta destra, oppure mouse dopo un clic nella finestra del gioco. Avanti è sempre lontano dalla telecamera. Resta dentro i muri. Mentre agganci un bersaglio, ti guardi intorno o guardi una scena la tiene il gioco, e levetta o mouse cambiano bersaglio; poi torna tua. Se è spenta, segue il livello come sulla console. La velocità del mouse è nella sua pagina."), {x, y, w, 0}, 14.5f, soft);
         y += 90;
     } else if (tab == 2) {
         slide("volume_master", tr("Volume", "Volume"), nullptr, 1);
@@ -533,10 +534,10 @@ void App::setting_rows(Rect r) {
         for (auto& s : sounds) list.push_back({s, s});
         pick("audio_device", tr("Sound device", "Uscita audio"), nullptr, list);
     } else if (tab == 4) {
-        flag("mouse", tr("Use the mouse", "Usa il mouse"), tr("Aims while R1 is held, and turns the free camera", "Mira mentre tieni R1 e gira la telecamera libera"));
+        flag("mouse", tr("Use the mouse", "Usa il mouse"), tr("Turns the free camera, looks around, changes target", "Gira la telecamera libera, guarda intorno, cambia bersaglio"));
         slide("mouse_speed", tr("Speed", "Velocità"), nullptr, 3);
         flag("mouse_invert", tr("Up and down swapped", "Su e giù invertiti"), nullptr);
-        const std::vector<Choice> what = {{"none", tr("Nothing", "Niente")}, {"cross", tr("Cross", "Croce")}, {"square", tr("Square", "Quadrato")}, {"circle", tr("Circle", "Cerchio")}, {"triangle", tr("Triangle", "Triangolo")}, {"l1", "L1"}, {"r1", tr("R1 (aim)", "R1 (mira)")}, {"l2", "L2"}, {"r2", "R2"}};
+        const std::vector<Choice> what = {{"none", tr("Nothing", "Niente")}, {"square", tr("Fire, action", "Spara, azione")}, {"cross", tr("Jump", "Salta")}, {"r2", tr("Lock on a target", "Aggancia un bersaglio")}, {"r1", tr("Look around", "Guardati intorno")}, {"circle", tr("Change outfit", "Cambia costume")}, {"triangle", tr("Back, in menus", "Indietro, nei menu")}};
         pick("mouse_left", tr("Left button", "Tasto sinistro"), nullptr, what);
         pick("mouse_right", tr("Right button", "Tasto destro"), nullptr, what);
         pick("mouse_middle", tr("Wheel button", "Tasto della rotella"), nullptr, what);
@@ -552,12 +553,12 @@ void App::setting_rows(Rect r) {
             flag("rumble", tr("Vibration", "Vibrazione"), nullptr);
         }
         struct Row { const char *key, *en, *it; };
-        static const Row rows[] = {{"cross", "Cross", "Croce"}, {"square", "Square", "Quadrato"}, {"circle", "Circle", "Cerchio"}, {"triangle", "Triangle", "Triangolo"}, {"l1", "L1", "L1"}, {"r1", "R1", "R1"}, {"l2", "L2", "L2"}, {"r2", "R2", "R2"}, {"l3", "L3", "L3"}, {"r3", "R3", "R3"},
-            {"start", "Start", "Start"}, {"select", "Select", "Select"}, {"up", "Directions: up", "Croce direz.: su"}, {"down", "Directions: down", "Croce direz.: giù"}, {"left", "Directions: left", "Croce direz.: sinistra"}, {"right", "Directions: right", "Croce direz.: destra"},
+        static const Row rows[] = {{"cross", "Jump, confirm", "Salta, conferma"}, {"square", "Fire, action", "Spara, azione"}, {"r2", "Lock on a target", "Aggancia bersaglio"}, {"r1", "Look around", "Guardati intorno"}, {"circle", "Change outfit", "Cambia costume"}, {"triangle", "Back, in menus", "Indietro, nei menu"},
+            {"start", "Pause, start", "Pausa, start"}, {"select", "Select", "Select"}, {"l1", "L1", "L1"}, {"l2", "L2", "L2"}, {"l3", "L3", "L3"}, {"r3", "R3", "R3"}, {"up", "Directions: up", "Croce direz.: su"}, {"down", "Directions: down", "Croce direz.: giù"}, {"left", "Directions: left", "Croce direz.: sinistra"}, {"right", "Directions: right", "Croce direz.: destra"},
             {"stick_up", "Move: forward", "Movimento: avanti"}, {"stick_down", "Move: back", "Movimento: indietro"}, {"stick_left", "Move: left", "Movimento: sinistra"}, {"stick_right", "Move: right", "Movimento: destra"},
-            {"look_up", "Aim (with R1): up", "Mira (con R1): su"}, {"look_down", "Aim (with R1): down", "Mira (con R1): giù"}, {"look_left", "Aim (with R1): left", "Mira (con R1): sinistra"}, {"look_right", "Aim (with R1): right", "Mira (con R1): destra"}};
-        body(pad ? tr("Choose a command, then press the button on the controller. Names are those of an Xbox controller; the sticks are always the sticks.", "Scegli un comando, poi premi il tasto sul controller. I nomi sono quelli di un controller Xbox; le levette restano le levette.")
-                 : tr("Choose a command, then press the key. The buttons are named as on the console's controller.", "Scegli un comando, poi premi il tasto. I pulsanti hanno i nomi del controller della console."), {x, y, w, 0}, 14.5f, soft);
+            {"look_up", "Camera, target: up", "Visuale, bersaglio: su"}, {"look_down", "Camera, target: down", "Visuale, bersaglio: giù"}, {"look_left", "Camera, target: left", "Visuale, bersaglio: sinistra"}, {"look_right", "Camera, target: right", "Visuale, bersaglio: destra"}};
+        body(pad ? tr("Choose an action, then press the button on the controller. Names are those of an Xbox controller; the sticks are always the sticks.", "Scegli un'azione, poi premi il tasto sul controller. I nomi sono quelli di un controller Xbox; le levette restano le levette.")
+                 : tr("Choose an action, then press the key for it.", "Scegli un'azione, poi premi il tasto da usare."), {x, y, w, 0}, 14.5f, soft);
         y += 46;
         const float cw2 = (w - 16) / 2;
         const int count = pad ? 16 : 24;
@@ -575,7 +576,7 @@ void App::setting_rows(Rect r) {
     } else {
         pick("language", tr("Language of the launcher", "Lingua del launcher"), tr("The game has its own language menu", "Il gioco ha il suo menu delle lingue"), {{"auto", tr("As Windows", "Come Windows")}, {"en", "English"}, {"it", "Italiano"}});
         choose_language();
-        flag("achievements", "RetroAchievements", tr("Unlocks while playing, if you are logged in", "Sblocca mentre giochi, se hai fatto l'accesso"));
+        flag("achievements", tr("Achievements", "Obiettivi"), tr("They unlock while you play. No account needed", "Si sbloccano mentre giochi. Non serve un account"));
         flag("dump_assets", tr("Copy textures and sounds", "Copia texture e suoni"), tr("For making mods: while playing, they go to cache/dump", "Per creare mod: mentre giochi vanno in cache/dump"));
         y += 10;
         body(std::string("PK Port ") + pk::kEngineVersion + tr(", unofficial. It runs the original game's code, translated for Windows, with your own copy of the data.", ", non ufficiale. Esegue il codice originale del gioco, tradotto per Windows, con la tua copia dei dati."), {x, y, w, 0}, 14.5f, soft);

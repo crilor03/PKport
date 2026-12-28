@@ -16,7 +16,7 @@ GAME = len(sys.argv) > 2 and sys.argv[2] == "game"
 # (id, title, description, points, condition)
 if GAME:
     # The hero's object exists only once a level has been loaded by the game itself; then one and three seconds later.
-    HERO = "0xXca468c>0"
+    HERO = "0xXca4a9c>0"
     LIST = [(9001, "Already there", "Unlocked before.", 5, "0xH0000=999"),
             (9002, "First steps", "Enter a level of the game.", 10, HERO),
             (9003, "Still standing", "Stay in the level for a second.", 25, HERO + ".60."),

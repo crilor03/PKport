@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.17 - 2026-12-28
+
+Faults reported while playing:
+
+- PK's hands and head came off the body for a moment, for two reasons. Everything stiff that moves (hands, heads, weapons, platforms) was
+  drawn one step late: the game refreshes its place right after starting the drawing, and the console reads it a moment later, but the
+  port read it at once. Bodies, which bend, were on time. This was so since the first version and is now as on the console. And above 60
+  pictures per second the stiff pieces travelled by themselves between two pictures, up to 116 pixels off; they now go with their body.
+  The beret that lifts off the head in a fall is the original animation: the console's own recording on the disc (`DEMO.PSS`) shows it.
+- With the free camera, the green figure of an enemy could stand far outside its scene. The game measures its place from the camera
+  at the very start of the scene, when the free camera was still letting go. Scenes now get the camera at once. Short scenes in which
+  an enemy arrives are shown too: before, the free camera kept them out of sight.
+- In views wider than 4:3, the figure and its number ("ID 1329") are in the middle of the green sheet.
+- While a target is held (R2), the camera and the right stick belong to the game, so the target can be changed; then the free camera
+  comes back. With the mouse, a flick to the side changes target.
+- The hint for changing target shows the right stick.
+- Official achievements could not have unlocked: everything the game loads lay 0x410 bytes lower in memory than on the console, because
+  a buffer of the C library was missing, and the disc's number was not where the site's conditions look for it. Both are as on the
+  console now.
+
+New:
+
+- Holding the button skips a scene, its texts or a film: A on an Xbox controller, X on a PlayStation one, Space (or the key chosen for
+  jumping) on the keyboard. A ring fills for 0.9 seconds; a short press does nothing. A skipped scene runs to its end out of sight,
+  12 times as fast, so that everything it sets in motion happens.
+- Achievements without an account: the launcher has a list of 33 that are judged and kept on this computer, for as long as nobody
+  connects. After connecting once, the site's list and pictures are shown and stay, also without a connection or account.
+- Settings name actions of the game (jump, fire, lock on a target) instead of buttons of the PlayStation, for mouse, keyboard and
+  controller. "Buttons shown in the game" is in DISPLAY.
+- The programs' icon is the PK medallion, made from the player's own disc.
+
 ## 0.16 - 2026-12-27
 
 Faults reported while playing:

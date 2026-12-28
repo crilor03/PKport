@@ -149,7 +149,8 @@ bool save_account(const fs::path& root, const Account& a) {
 void forget_account(const fs::path& root) {
     std::error_code e;
     fs::remove(token_file(root), e);
-    fs::remove(root / "cache/achievements/list.json", e);
+    // the list stays, without what the account had unlocked: it can be played for on this computer
+    if (Known k; load_known(root, k)) { k.user.clear(); k.notice.clear(); for (auto& i : k.items) { i.unlocked = false; i.when = 0; i.progress.clear(); i.percent = 0; } save_known(root, k); }
     write_state(root, {"off", "", 0, 0});
 }
 Result login(const fs::path& root, const std::string& user, std::string& password, std::string& message) {
@@ -224,7 +225,7 @@ bool load_known(const fs::path& root, Known& out) {
     out = {j["user"].str(), j["game"].str(), j["notice"].str(), j["time"].str(), {}};
     for (auto& a : j["achievements"].a)
         out.items.push_back({(uint32_t)a["id"].n, (uint32_t)a["points"].n, a["title"].str(), a["description"].str(), a["badge"].str(), a["badge_locked"].str(),
-                             a["progress"].str(), (float)a["percent"].n, a["unlocked"].b, (int64_t)a["when"].n});
+                             a["progress"].str(), (float)a["percent"].n, a["unlocked"].b, (int64_t)a["when"].n, a["conditions"].str()});
     return true;
 }
 bool save_known(const fs::path& root, const Known& k) {
@@ -233,7 +234,7 @@ bool save_known(const fs::path& root, const Known& k) {
     for (auto& i : k.items) {
         Json a = Json::object();
         a.set("id", (double)i.id); a.set("points", (double)i.points); a.set("title", i.title); a.set("description", i.text); a.set("badge", i.badge); a.set("badge_locked", i.badge_locked);
-        a.set("progress", i.progress); a.set("percent", (double)i.percent); a.set("unlocked", i.unlocked); a.set("when", (double)i.when);
+        a.set("progress", i.progress); a.set("percent", (double)i.percent); a.set("unlocked", i.unlocked); a.set("when", (double)i.when); a.set("conditions", i.conditions);
         all.a.push_back(a);
     }
     j.set("achievements", all);
@@ -299,7 +300,7 @@ Result synchronise(const fs::path& root, Known& out, std::string& message) {
                 const auto& x = a.sets[i].achievements[n];
                 if (x.id > kServerNotice) { k.notice = std::string(x.title) + "\n" + x.description; continue; }
                 if (x.category != RC_ACHIEVEMENT_CATEGORY_CORE) continue;
-                Item y{x.id, x.points, x.title, x.description, x.badge_url ? x.badge_url : "", x.badge_locked_url ? x.badge_locked_url : "", "", 0, false, 0};
+                Item y{x.id, x.points, x.title, x.description, x.badge_url ? x.badge_url : "", x.badge_locked_url ? x.badge_locked_url : "", "", 0, false, 0, x.definition ? x.definition : ""};
                 for (auto& b : before.items) if (b.id == x.id && before.user == k.user) { y.progress = b.progress; y.percent = b.percent; y.when = b.when; }
                 k.items.push_back(y);
             }

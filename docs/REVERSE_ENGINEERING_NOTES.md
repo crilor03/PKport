@@ -109,8 +109,28 @@ The list is in `FIX`; the scripts call `Proc_ChangeMap` with an index into it.
 - `ZonMap`: beating the last enemy leads to scenes, `OUTRO.PSS`, `credits` and back to `map1`.
 - An object in a sector that is not active is switched off and reset by the engine.
 
-In memory: a level file offset `x` is at `level base + x - 4` (`0xDEE5F0` in every map), a `FIX` offset at
-`0xB243C0 + x - 4`. The hero is the object at `0xCA4688`, the companion `0xC96A60`, the camera `0xB433C0`.
+In memory: a level file offset `x` is at `level base + x - 4` (`0xDEEA00` in every map), a `FIX` offset at
+`0xB247D0 + x - 4`. The hero is the object at `0xCA4A98`, the companion `0xC96E70`, the camera `0xB437D0`. Up to version 0.16 all of
+these were 0x410 lower: the C library's `printf` (`0x125a68`) reserves 1 KB with `malloc` (`0x123e00`) the first time, and the native
+one did not. `0x360D80` is the command line (`argc`, `argv`, then the words), filled in by the kernel.
+
+Progress, from the players' public notes and seen to change in play: level `0xD032D0` (1 to 7, 8 Zoster, 9 to 12, 13 Zondag), end of a
+level `0x7AA02B`, scientists `0xD02E50` (6 bits for each of 10 levels), abilities `0xD02E59`, first meetings `0xD02E5A` and `0xD02E5B` (bit 7:
+Zoster beaten), weapon `0xD02DC8`, stars `0xD02D90`, `0xD02E1C` bit 1 end of the Mothership, bit 3 Zondag beaten.
+
+## Scripts, scenes and time
+
+- Names of the script functions are one list in the executable, in the order of the table at `0x335370` (8 bytes each; the number of a
+  function is its place in the list). `PAD2_ReadAnalogJoystickMarioMode` is `0x23b870`: the hero's script calls it in every picture
+  while the player has control, and not at all in scenes. That is how this port tells a scene (`camera_scene`).
+- The engine measures its own time step. With four fields for each picture, as on a console that cannot keep up, scenes run through in
+  a quarter of the pictures and end in the same state (`kernel_hurry`).
+- The hint over things to aim at shows R2 and a second button: texts 162 to 171 of `FIX`, chosen by a script. `]` in the lettering is the
+  stick, for "select" in menus and, after R2, for the right stick; `0xB0` is the same picture once more.
+- The figure of an enemy is an object placed from the camera at the start of its scene; its sheet is texture `ab912327ef5064d9`.
+- A character is a mesh that bends (new vertices in each picture) and stiff pieces with matrices of their own. `0x2d7050` starts the
+  picture's list; right after it `0x1978e0` copies the matrices of all that was drawn to where the list points (`0x199d90`). The list must
+  be read after that, not at its start (`hle_list_ready`).
 
 ## Camera
 
@@ -121,7 +141,7 @@ In memory: a level file offset `x` is at `level base + x - 4` (`0xDEE5F0` in eve
 - Vertex unit memory: `0`-`3` picture to clip space, `36`-`39` object to picture, `40`-`43` object to view, `44`-`51`
   planes and bounding sphere, `35.w` clipping class. Input: count, positions from `+1`, texture coordinates from `+121`.
 
-- The camera record is at `[0xB433C0 + 0x10]` (hero as target at `+0x2c0`). `0x201e70` works out a place each picture; the scripts of the
+- The camera record is at `[0xB437D0 + 0x10]` (hero as target at `+0x2c0`). `0x201e70` works out a place each picture; the scripts of the
   levels force one of their own (flag `0x2000`). `0x209c50` hands it to the movement code `0x158500`: current place `+0x20`, wanted move
   `+0xac`, point looked at `+0xa0`; bits 1, 2, 4, 8 of `record + 0x70` switch limits and inertia off.
 - Ray test: `0x2140e0(object)` with start at `0x6093f0`, way at `0x6093e0`; hit at `0x6093d0`, zero for none.

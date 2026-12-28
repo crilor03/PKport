@@ -1,6 +1,7 @@
 // Runs the original program from its entry point until a missing service or the
 // time limit stops it. Buttons can be pressed on schedule to get past screens.
 #include "camera.h"
+#include "ra.h"
 #include "skip.h"
 #include "frontend.h"
 #include "mod_layer.h"
@@ -100,13 +101,13 @@ static void move_to_sector(u32 info, u32 sector) {   // list node: object, next,
     wr<u32>(list + 8, rd<u32>(list + 8) + 1);
     wr<u32>(info, sector);
 }
-constexpr u32 HERO = 0xCA4688;
+constexpr u32 HERO = 0xCA4A98;
 // Hero, companion and camera live in the part of memory common to all levels.
 static void place_hero(float x, float y, float z) {
-    for (u32 who : {HERO, 0xC96A60u, 0xB433C0u}) {
+    for (u32 who : {HERO, 0xC96E70u, 0xB437D0u}) {
         u32 node = rd<u32>(rd<u32>(who + 4) + 12), dynamics = rd<u32>(who + 8), sector = rd<u32>(who + 0x20);
         const float to[3] = {x, y, z};
-        if (who != 0xB433C0) move_to_sector(sector, sector_at(rd<u32>(sector), to));   // the camera finds its own
+        if (who != 0xB437D0) move_to_sector(sector, sector_at(rd<u32>(sector), to));   // the camera finds its own
         for (u32 at : {rd<u32>(node + 0x20) + 0x40, rd<u32>(node + 0x24) + 0x40, dynamics + 0xCC, dynamics + 0x12C, dynamics + 0x2FC, dynamics + 0x35C, sector + 8}) {
             wr<float>(at, x); wr<float>(at + 4, y); wr<float>(at + 8, z);
         }
@@ -173,13 +174,13 @@ static void tour_text(const std::string& t) {
 static void tour_pad(PadState& s) {
     u64 t = kernel_vblanks() - g_map_since;
     for (auto& k : g_tour) if (k.what == "tap" && k.map == g_map && t >= k.at && (t - k.at) % k.b < 6) s.buttons |= (u16)k.a;
-    if (skip_film_playing()) s.buttons = kernel_vblanks() % 90 < 70 ? PadCross : 0;           // films are stopped the player's way
+    if (skip_film_playing() && (g_map == "START" || g_map == "MAP1")) s.buttons = kernel_vblanks() % 90 < 70 ? PadCross : 0;           // films are stopped the player's way
 }
 // PK_ORBIT=<first picture>:<pictures>:<degrees> turns the camera's place round the hero in each of those pictures.
 static struct { unsigned long long at, n; float step; } g_orbit;
 static void orbit_picture(u64 now) {
     if (!g_orbit.n || now < g_orbit.at || now >= g_orbit.at + g_orbit.n) return;
-    const u32 who = 0xB433C0, node = rd<u32>(rd<u32>(who + 4) + 12), dynamics = rd<u32>(who + 8), sector = rd<u32>(who + 0x20), hero = rd<u32>(rd<u32>(rd<u32>(HERO + 4) + 12) + 0x20) + 0x40;
+    const u32 who = 0xB437D0, node = rd<u32>(rd<u32>(who + 4) + 12), dynamics = rd<u32>(who + 8), sector = rd<u32>(who + 0x20), hero = rd<u32>(rd<u32>(rd<u32>(HERO + 4) + 12) + 0x20) + 0x40;
     const u32 m = rd<u32>(node + 0x20) + 0x40;
     const float a = g_orbit.step / 57.29578f, x = rd<float>(m) - rd<float>(hero), y = rd<float>(m + 4) - rd<float>(hero + 4);
     const float nx = rd<float>(hero) + x * std::cos(a) - y * std::sin(a), ny = rd<float>(hero + 4) + x * std::sin(a) + y * std::cos(a), z = rd<float>(m + 8);
@@ -204,6 +205,13 @@ static LONG CALLBACK watch_fault(EXCEPTION_POINTERS* e) {
         if (a < g_watch.page || a >= g_watch.page + 4096) return EXCEPTION_CONTINUE_SEARCH;
         u32 guest = (u32)(a - g_ram);
         if (guest <= g_watch.addr + 3 && guest + 15 >= g_watch.addr) g_watch.hits[{e->ContextRecord->Rip - (u64)GetModuleHandleW(nullptr), e->ExceptionRecord->ExceptionInformation[0] == 1}]++;
+        static int told = 0;
+        if (guest <= g_watch.addr + 3 && guest + 15 >= g_watch.addr && e->ExceptionRecord->ExceptionInformation[0] == 1 && told++ < 3) {
+            void* f[40]; const int n = RtlCaptureStackBackTrace(0, 40, f, nullptr);
+            printf("written at %llu, picture %llu, stack", (unsigned long long)kernel_vblanks(), (unsigned long long)scene_shown());
+            for (int i = 0; i < n; i++) printf(" %llx", (unsigned long long)((u8*)f[i] - (u8*)GetModuleHandleW(nullptr)));
+            printf("\n");
+        }
         VirtualProtect(g_watch.page, 4096, PAGE_READWRITE, &old);
         e->ContextRecord->EFlags |= 0x100;
         g_watch.stepping = true;
@@ -351,9 +359,25 @@ int main(int argc, char** argv) {
         static struct { unsigned long long at, n; int fields; } hurry;      // PK_HURRY=<first>:<fields>:<fields for each picture>
         static const bool hurrying = getenv("PK_HURRY") && sscanf(getenv("PK_HURRY"), "%llu:%llu:%d", &hurry.at, &hurry.n, &hurry.fields) == 3;
         if (hurrying) kernel_hurry(n >= hurry.at && n < hurry.at + hurry.n ? hurry.fields : 0);
+        static const u64 end = getenv("PK_END") ? strtoull(getenv("PK_END"), nullptr, 0) : 0;      // the last picture that matters
+        if (end && n > end) rt_stop("time limit reached, as asked", (u32)n, 0);
+        // PK_JUDGE=<folder>: the achievements of this computer, judged as in the game; what they say is printed.
+        static pk::ra::Judge* judge = !getenv("PK_JUDGE") ? nullptr : new pk::ra::Judge(getenv("PK_JUDGE"), [](u32 a, u8* out, u32 k) -> u32 { if (a >= RAM_SIZE) return 0; k = std::min(k, RAM_SIZE - a); memcpy(out, g_ram + a, k); return k; },
+            [](const pk::ra::Popup& p) { printf("popup: %s | %s, map %s, at %llu, %llu into it\n", p.title.c_str(), p.text.c_str(), g_map.c_str(), (unsigned long long)kernel_vblanks(), (unsigned long long)(kernel_vblanks() - g_map_since)); }, false);
+        if (judge) judge->frame(false);
+        static const bool tell_notes = getenv("PK_NOTES");      // what the players' notes on the memory say about progress
+        if (tell_notes) {
+            static const struct { u32 at; u8 bytes; const char* name; } list[] = {{0x7aa02b, 1, "clear"}, {0x7bd75d, 1, "clear2"}, {0xd02d8c, 4, "checkpoint"}, {0xd02d90, 4, "stars"}, {0xd02dc8, 1, "weapon"}, {0xd02e1c, 1, "card"},
+                {0xd02e50, 4, "scientists"}, {0xd02e54, 4, "scientists2"}, {0xd02e58, 4, "data"}, {0xd02e5c, 4, "data2"}, {0xd02e88, 4, "inlevel"}, {0xd02ee4, 1, "upgrades"}, {0xd032d0, 4, "level"}, {0x360634, 1, "outfit"}};
+            static u32 old[std::size(list)];
+            for (size_t i = 0; i < std::size(list); i++) {
+                const u32 v = list[i].bytes == 1 ? rd<u8>(list[i].at) : rd<u32>(list[i].at);
+                if (v != old[i]) { printf("note %s %x -> %x at %llu, map %s, hud %d\n", list[i].name, old[i], v, (unsigned long long)n, g_map.c_str(), scene_playing()); old[i] = v; }
+            }
+        }
         static const bool tell_hud = getenv("PK_HUD");
-        static bool hud = false, scene = false;
-        if (tell_hud && scene != camera_scene()) { scene = !scene; PadState s; pad_read(s); printf("scene %s at %llu, hud %d, buttons %x\n", scene ? "begins" : "ends", (unsigned long long)n, scene_playing(), s.buttons); }
+        static bool hud = false, scene = false; 
+        if (tell_hud && scene != (camera_scene() && !scene_asks())) { scene = !scene; PadState s; pad_read(s); printf("scene %s at %llu, hud %d, buttons %x\n", scene ? "begins" : "ends", (unsigned long long)n, scene_playing(), s.buttons); }
         if (tell_hud && hud != scene_playing()) { hud = !hud; printf("hud %s at %llu, picture %llu\n", hud ? "on" : "off", (unsigned long long)n, (unsigned long long)scene_shown()); }
         static const u64 camera_from = getenv("PK_CAMERA_FROM") ? strtoull(getenv("PK_CAMERA_FROM"), nullptr, 0) : 0;     // switches it on there
         if (camera_from && n == camera_from) camera_enable(true);
@@ -397,7 +421,7 @@ int main(int argc, char** argv) {
         static const bool telling = getenv("PK_WHERE") && sscanf(getenv("PK_WHERE"), "%llu:%llu", &where.at, &where.n) == 2;
         if ((stick.n && n >= stick.at && n <= stick.at + stick.n && (n - stick.at) % 15 == 0) || (telling && n >= where.at && n <= where.at + where.n && (n - where.at) % 15 == 0)) {
             printf("%llu ", (unsigned long long)n);
-            const u32 m = rd<u32>(rd<u32>(rd<u32>(0xB433C0u + 4) + 12) + 0x20) + 0x40;       // place of the camera, and of the hero
+            const u32 m = rd<u32>(rd<u32>(rd<u32>(0xB437D0u + 4) + 12) + 0x20) + 0x40;       // place of the camera, and of the hero
             const u32 h = rd<u32>(rd<u32>(rd<u32>(HERO + 4) + 12) + 0x20) + 0x40;
             const float x = rd<float>(m) - rd<float>(h), y = rd<float>(m + 4) - rd<float>(h + 4), z = rd<float>(m + 8) - rd<float>(h + 8);
             printf("camera: %.2f degrees around the hero, %.2f above, distance %.2f; hero at %.2f %.2f %.2f; looks %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f\n", atan2(y, x) * 57.29578, atan2(z, sqrt(x * x + y * y)) * 57.29578, sqrt(x * x + y * y + z * z), rd<float>(h), rd<float>(h + 4), rd<float>(h + 8),

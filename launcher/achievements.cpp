@@ -1,4 +1,6 @@
-// The page ACHIEVEMENTS: login, the site's list, what is unlocked. Works without a connection with what was last heard.
+// The page ACHIEVEMENTS: what there is to unlock and what is unlocked. It needs nobody: this computer has a list of its own
+// and keeps the unlocks. Connecting to RetroAchievements is a choice; then the site's list and pictures are shown, and they
+// stay when the connection or the account goes.
 #include "app.h"
 
 #include <SDL3/SDL.h>
@@ -13,7 +15,13 @@ void App::read_achievements() {
     account_known = pk::ra::load_account(root, account);
     account.token.clear();
     known = {};
-    if (account_known && pk::ra::load_known(root, known) && known.user != account.user) known = {};
+    if (pk::ra::load_known(root, known) && account_known && known.user != account.user) for (auto& i : known.items) { i.unlocked = false; i.when = 0; i.progress.clear(); }
+    read_here();
+}
+void App::read_here() {
+    here = pk::ra::load_here(root);
+    pk::ra::add_here(known, here);
+    own = pk::ra::own_list(here, italian);
 }
 // The list, then the pictures that are not here yet. Nothing waits for it.
 void App::synchronise() {
@@ -39,12 +47,12 @@ void App::synchronised() {
     sync_new = false;
     ra_note_bad = sync->result != Result::Ok;
     switch (sync->result) {
-        case Result::Ok: known = sync->known; break;
+        case Result::Ok: known = sync->known; pk::ra::add_here(known, here); break;
         case Result::NoConnection:
             ra_note = tr("RetroAchievements cannot be reached now.", "Ora RetroAchievements non è raggiungibile.");
             if (!known.time.empty()) ra_note += std::string(tr(" This is the list of ", " Questo è l'elenco del ")) + known.time + ".";
             break;
-        case Result::LoginNeeded: account_known = false; ra_user = account.user; ra_note = tr("Please log in again.", "Accedi di nuovo."); break;
+        case Result::LoginNeeded: account_known = false; ra_form = page == Page::Achievements; ra_user = account.user; ra_note = tr("Please log in again.", "Accedi di nuovo."); break;
         case Result::NotSupported: ra_note = tr("The site does not know this disc: achievements cannot work with it.", "Il sito non conosce questo disco: gli obiettivi non possono funzionare."); break;
         default: ra_note = local(sync->message);
     }
@@ -60,7 +68,7 @@ void App::log_in() {
         std::string m;
         const Result r = pk::ra::login(root, user, *secret, m);
         return [this, r, m] {
-            if (r == Result::Ok) { read_achievements(); ra_user.clear(); ui.focus.clear(); synchronise(); return; }
+            if (r == Result::Ok) { read_achievements(); ra_user.clear(); ui.focus.clear(); ra_form = ra_own = false; synchronise(); return; }
             ra_note_bad = true;
             ra_note = r == Result::NoConnection ? tr("RetroAchievements cannot be reached now. Check the connection and try again.", "Ora RetroAchievements non è raggiungibile. Controlla la connessione e riprova.") : m;
             transcript += ra_note + "\n";
@@ -74,25 +82,33 @@ void App::achievements() {
     const Rect r = content();
     head(tr("ACHIEVEMENTS", "OBIETTIVI"), r.x, r.y + 6, 28, yellow);
     const Rect in = {r.x, r.y + 58, r.w, r.h - 58};
-    if (!account_known) { login_form(in); return; }
-
     const float right = r.x + r.w;
-    if (ui.button("ra:logout", {right - 120, r.y, 120, 40}, tr("LOG OUT", "ESCI"), !running(), red))
-        ask({tr("Log out?", "Uscire?"), account.user + "\n" + tr("Your account is forgotten on this computer. Nothing changes on the site.", "Il tuo account viene dimenticato su questo computer. Sul sito non cambia nulla."),
-             {{tr("Log out", "Esci"), [this] { if (sync) sync->stop = true; sync_new = false; pk::ra::forget_account(root); read_achievements(); ra_note.clear(); ra_last = -1e9; }, red}, {tr("Cancel", "Annulla"), [] {}, blue}}});
+    if (ra_form && !account_known) {
+        if (ui.button("ra:back", {right - 230, r.y, 230, 40}, tr("BACK TO THE LIST", "TORNA ALL'ELENCO"), true, blue)) { ra_form = false; ui.focus.clear(); ra_password.clear(); return; }
+        login_form(in);
+        return;
+    }
+    const bool both = !known.items.empty(), site = both && !ra_own;
+    const pk::ra::Known& shown = site ? known : own;
     const bool asking = sync && sync->stage < 1;
-    if (ui.button("ra:refresh", {right - 270, r.y, 138, 40}, tr("REFRESH", "AGGIORNA"), !running() && !asking, blue)) synchronise();
+    float x = right;
+    if (account_known) {
+        if (ui.button("ra:logout", {x -= 120, r.y, 120, 40}, tr("LOG OUT", "ESCI"), !running(), red))
+            ask({tr("Log out?", "Uscire?"), account.user + "\n" + tr("Your account is forgotten on this computer. Nothing changes on the site, and the list stays here.", "Il tuo account viene dimenticato su questo computer. Sul sito non cambia nulla e l'elenco resta qui."),
+                 {{tr("Log out", "Esci"), [this] { if (sync) sync->stop = true; sync_new = false; pk::ra::forget_account(root); read_achievements(); ra_note.clear(); ra_last = -1e9; }, red}, {tr("Cancel", "Annulla"), [] {}, blue}}});
+        if (ui.button("ra:refresh", {x -= 138, r.y, 128, 40}, tr("REFRESH", "AGGIORNA"), !running() && !asking, blue)) synchronise();
+    } else if (ui.button("ra:connect", {x -= 150, r.y, 150, 40}, tr("CONNECT", "COLLEGA"), !running(), blue)) { ra_form = true; ra_note.clear(); return; }
     const char* filters[] = {tr("All", "Tutti"), tr("Locked", "Da sbloccare"), tr("Unlocked", "Sbloccati")};
-    if (int d = ui.stepper("ra:filter", {right - 490, r.y, 208, 40}, filters[ra_filter])) ra_filter = (ra_filter + d + 3) % 3;
-    body(account.user, {r.x + 260, r.y, right - 510 - r.x - 260, 40}, 17, bright, Align::Right, true, true);
-
+    if (int d = ui.stepper("ra:filter", {x -= 200, r.y, 190, 40}, filters[ra_filter])) ra_filter = (ra_filter + d + 3) % 3;
+    if (both && ui.stepper("ra:list", {x -= 230, r.y, 220, 40}, site ? "RetroAchievements" : tr("This computer", "Questo computer"))) ra_own = !ra_own;
+    if (account_known) body(account.user, {r.x + 240, r.y, x - 16 - r.x - 240, 40}, 17, bright, Align::Right, true, true);
     // how far
-    const int n = (int)known.items.size(), got = known.unlocked();
+    const int n = (int)shown.items.size(), got = shown.unlocked();
     const Rect sum = {in.x, in.y, in.w, 62};
     ui.panel(sum);
     const float part = ui.ease("ra:part", n ? (float)got / (float)n : 0.0f, 4);
-    body(known.game.empty() ? "RetroAchievements" : known.game, {sum.x + 18, sum.y + 6, sum.w * 0.45f, 26}, 17, white, Align::Left, true, true);
-    if (n) body(std::to_string(got) + tr(" of ", " di ") + std::to_string(n) + "  \u00b7  " + std::to_string(known.points_unlocked()) + "/" + std::to_string(known.points()) + tr(" points", " punti") + "  \u00b7  " + std::to_string(100 * got / n) + "%",
+    body(site ? known.game.empty() ? "RetroAchievements" : known.game : tr("Unlocked on this computer", "Sbloccati su questo computer"), {sum.x + 18, sum.y + 6, sum.w * 0.45f, 26}, 17, white, Align::Left, true, true);
+    if (n) body(std::to_string(got) + tr(" of ", " di ") + std::to_string(n) + "  \u00b7  " + std::to_string(shown.points_unlocked()) + "/" + std::to_string(shown.points()) + tr(" points", " punti") + "  \u00b7  " + std::to_string(100 * got / n) + "%",
                 {sum.x + sum.w * 0.45f, sum.y + 6, sum.w * 0.55f - 18, 26}, 17, yellow, Align::Right, true, true);
     c.box({sum.x + 18, sum.y + 42, sum.w - 36, 8}, Color{0, 0.2f, 0.1f, 0.9f}, 4);
     if (part > 0) c.box({sum.x + 18, sum.y + 42, (sum.w - 36) * part, 8}, bright, 4);
@@ -100,7 +116,14 @@ void App::achievements() {
     // the state of the connection
     std::string line = ra_note;
     bool bad = ra_note_bad && !line.empty();
-    if (running()) {
+    if (!site || !account_known) {
+        bad = running() && !saved.on("achievements");
+        line = bad ? tr("Achievements are switched off in the settings.", "Gli obiettivi sono spenti nelle impostazioni.")
+             : running() ? tr("The game is running: achievements unlock by themselves while you play.", "Il gioco è in esecuzione: gli obiettivi si sbloccano da soli mentre giochi.")
+             : site ? tr("The site's list, judged and kept on this computer. CONNECT sends new unlocks to your account.", "L'elenco del sito, valutato e conservato su questo computer. COLLEGA invia i nuovi sblocchi al tuo account.")
+             : both ? tr("This computer's own list.", "L'elenco proprio di questo computer.")
+             : tr("No account needed. With CONNECT, once, the site's own list and pictures are shown here instead.", "Non serve un account. Con COLLEGA, una volta sola, qui appaiono l'elenco e le immagini del sito.");
+    } else if (running()) {
         const std::string& s = playing.state;
         bad = s == "offline" || s == "login" || s == "unsupported";
         line = s == "active" ? tr("Connected: the game unlocks achievements by itself while you play.", "Connesso: il gioco sblocca gli obiettivi da solo mentre giochi.")
@@ -115,13 +138,13 @@ void App::achievements() {
     body(line, {in.x + 4, in.y + 68, in.w - 8, 24}, 14.5f, bad ? red : soft, Align::Left, bad, true);
 
     float y = in.y + 96;
-    if (!known.notice.empty()) {                    // the server's own words about this program
+    if (site && !known.notice.empty()) {                    // the server's own words about this program
         c.icon(Icon::Warning, in.x + 14, y + 11, 18, yellow, 1.8f);
         body(known.notice.substr(0, known.notice.find('\n')) + ". " + tr("What this means: docs/RETROACHIEVEMENTS.md", "Che cosa significa: docs/RETROACHIEVEMENTS.md"), {in.x + 32, y, in.w - 40, 22}, 14, yellow, Align::Left, false, true);
         y += 26;
     }
     std::vector<const pk::ra::Item*> list;
-    for (auto& i : known.items) if (ra_filter == 0 || i.unlocked == (ra_filter == 2)) list.push_back(&i);
+    for (auto& i : shown.items) if (ra_filter == 0 || i.unlocked == (ra_filter == 2)) list.push_back(&i);
     const Rect view = {in.x, y, in.w - 14, in.y + in.h - y};
     if (list.empty()) {
         if (!asking) body(n ? tr("Nothing here.", "Qui non c'è niente.") : tr("The list appears here as soon as the site has answered.", "L'elenco appare qui appena il sito risponde."), {view.x, view.y + 50, view.w, 0}, 17, soft, Align::Center);
@@ -145,11 +168,17 @@ void App::achievement_row(Rect q, const pk::ra::Item& i) {
     c.box(q, mix(i.unlocked ? Color{0, 0.3f, 0.16f, 0.7f} : Color{0, 0.1f, 0.12f, 0.6f}, Color{0, 0.4f, 0.2f, 0.75f}, k), 10);
     c.frame(q, mix(edge.fade(i.unlocked ? 0.9f : 0.35f), yellow, k), 1.2f, 10);
     const Rect b = {q.x + 11, q.y + 12, 64, 64};
+    std::string name;
+    float part[4];
     std::error_code e;
-    fs::path f = pk::ra::badge_file(root, i.unlocked || i.badge_locked.empty() ? i.badge : i.badge_locked);
+    fs::path f;
+    const bool ours = pk::ra::own_picture(i.badge, name, part);
+    if (!ours) f = pk::ra::badge_file(root, i.unlocked || i.badge_locked.empty() ? i.badge : i.badge_locked);
     const bool there = !f.empty() && fs::exists(f, e);
     if (there) f = fs::absolute(f, e).replace_extension();
-    if (!there || !c.picture(pk::utf8(f), b, 1, {0, 0, 1, 1}, 6)) c.icon(i.unlocked ? Icon::Trophy : Icon::Lock, b.x + 32, b.y + 32, 36, i.unlocked ? bright : edge.fade(0.6f), 2.2f);
+    if (ours && c.picture(name, b, i.unlocked ? 1.0f : 0.25f, {part[0], part[1], part[2], part[3]}, 6)) {
+        if (!i.unlocked) c.icon(Icon::Lock, b.x + 32, b.y + 32, 30, soft, 2.2f);
+    } else if (!there || !c.picture(pk::utf8(f), b, 1, {0, 0, 1, 1}, 6)) c.icon(i.unlocked ? Icon::Trophy : Icon::Lock, b.x + 32, b.y + 32, 36, i.unlocked ? bright : edge.fade(0.6f), 2.2f);
     const float x = b.x + 78, w = q.x + q.w - x - 62;
     body(i.title, {x, q.y + 8, w, 24}, 16.5f, i.unlocked ? yellow : white, Align::Left, true, true);
     ui.said += i.text + "\n";

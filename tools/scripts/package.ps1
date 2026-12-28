@@ -36,8 +36,8 @@ PK Port $version - unofficial, for personal use
 
 Needs Windows 10 or 11, 64 bit, a graphics card with Direct3D 11 and about 1.5 GB of free space.
 
-No picture, sound, level or film of the game is in this package. But PKGame.exe was made by translating the game's own
-program: it is derived from it. Keep this package for yourself and do not give it to others.
+No sound, level or film of the game is in this package, and of its pictures only the PK medallion, as the programs' icon.
+But PKGame.exe was made by translating the game's own program: it is derived from it. Keep this package for yourself and do not give it to others.
 
 ------------------------------------------------------------------------------------------
 
@@ -47,7 +47,7 @@ program: it is derived from it. Keep this package for yourself and do not give i
 
 Servono Windows 10 o 11 a 64 bit, una scheda video con Direct3D 11 e circa 1,5 GB liberi.
 
-In questo pacchetto non ci sono immagini, suoni, livelli o filmati del gioco. PKGame.exe per$([char]0xF2) nasce dalla traduzione
+In questo pacchetto non ci sono suoni, livelli o filmati del gioco e, delle immagini, solo il medaglione PK come icona. PKGame.exe per$([char]0xF2) nasce dalla traduzione
 del programma originale del gioco e ne deriva: tieni il pacchetto per te e non darlo ad altri.
 "@, (New-Object Text.UTF8Encoding $true))
 # Settings as they are at the start, written by the program itself.

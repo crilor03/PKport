@@ -148,7 +148,8 @@ void App::update() {
     poll = 0;
     playing = pk::ra::read_state(root);
     std::error_code gone;                           // the game keeps the list up to date
-    if (const auto t = fs::last_write_time(root / "cache/achievements/list.json", gone); !gone && t != known_time) { known_time = t; if (account_known) pk::ra::load_known(root, known); }
+    if (const auto t = fs::last_write_time(root / "cache/achievements/list.json", gone); !gone && t != known_time) { known_time = t; read_achievements(); }
+    if (const auto t = fs::last_write_time(root / "config/achievements.json", gone); !gone && t != here_time) { here_time = t; read_here(); }
     status = pk::read_status(root);
     int code = 0;
     if (!SDL_WaitProcess(game, false, &code)) return;
@@ -158,6 +159,7 @@ void App::update() {
     status = pk::read_status(root);                 // what it wrote last
     read_saves();
     playing = {};
+    read_here();
     if (account_known) synchronise();
     if (status.state == "closed") tell(tr("Welcome back. Your game is safe.", "Bentornato: la partita è al sicuro."));
     else {
@@ -176,6 +178,7 @@ void App::go(Page p) {
         if (p == Page::Saves) read_saves();
         if (p == Page::Mods) { mods.load(root); mods_changed(); }
         if (p == Page::Settings) look_at_devices();
+        if (p == Page::Achievements) read_here();
         if (p == Page::Achievements && account_known && (double)SDL_GetTicks() / 1000 - ra_last > 300) synchronise();
     });
 }

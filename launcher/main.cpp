@@ -76,6 +76,12 @@ static int run_script(App& app, const std::string& file) {
         else if (cmd == "type") { app.ui.in.typed = arg; pictures(2); }
         else if (cmd == "mod" || cmd == "import" || cmd == "export" || cmd == "disc") { app.picked(cmd == "mod" ? Pick::ModZip : cmd == "import" ? Pick::SaveIn : cmd == "export" ? Pick::SaveOut : Pick::Disc, arg); pictures(2); }
         else if (cmd == "close") { HWND g = FindWindowW(nullptr, L"PK: Out of the Shadows"); ok = g && PostMessageW(g, WM_CLOSE, 0, 0); }
+        else if (cmd == "skip") {                   // holds Space long enough to skip a film
+            HWND g = FindWindowW(nullptr, L"PK: Out of the Shadows");
+            ok = g && PostMessageW(g, WM_KEYDOWN, VK_SPACE, 0x00390001);
+            SDL_Delay(1300);
+            if (g) PostMessageW(g, WM_KEYUP, VK_SPACE, (LPARAM)0xc0390001);
+        }
         else if (cmd == "start") {                  // the key Enter, for the game's window
             HWND g = FindWindowW(nullptr, L"PK: Out of the Shadows");
             ok = g && PostMessageW(g, WM_KEYDOWN, VK_RETURN, 0x001c0001);

@@ -28,6 +28,7 @@ SDL_Gamepad* g_pad;
 pk::Settings g_set;
 fs::path g_root;
 pk::ra::Session* g_achievements;
+pk::ra::Judge* g_judge;
 std::map<std::string, SDL_Scancode> g_keys;      // console button or direction -> key
 struct PadInput { SDL_GamepadButton button = SDL_GAMEPAD_BUTTON_INVALID; SDL_GamepadAxis trigger = SDL_GAMEPAD_AXIS_INVALID; };
 std::map<std::string, PadInput> g_pad_map;
@@ -171,6 +172,7 @@ void quit() {
     if (g_pad) SDL_RumbleGamepad(g_pad, 0, 0, 0);
     printf("closed by the player\n");
     SDL_HideWindow(g_window);
+    if (g_judge) g_judge->finish();
     if (g_achievements) g_achievements->finish(4);
     mods_report();
     pk::write_status(g_root, {"closed", "", ""});
@@ -200,6 +202,7 @@ void events(u64 pictures) {
     test_aids(pictures);    static bool told = false;                       // the launcher waits for the first picture
     if (!told && render_shown() > 0) { told = true; pk::write_status(g_root, {"running", "", ""}); }
     if (g_achievements) g_achievements->frame();
+    if (g_judge) g_judge->frame(g_achievements && g_achievements->active());
     prompts_skip_sign(g_shown_buttons);
     // One line every ten seconds: how many of the 599 possible pictures were really drawn.
     static u64 shown = 0;
@@ -337,14 +340,17 @@ int main(int, char**) {
     if (g_set.on("achievements")) {
         popups_open(g_root, pk::italian(g_set.get("language")));
         // The library's list of PlayStation 2 memory: 32 MB as the game sees them, then the scratchpad.
-        g_achievements = new pk::ra::Session(g_root, [](uint32_t a, uint8_t* out, uint32_t n) -> uint32_t {
+        static const auto read = [](uint32_t a, uint8_t* out, uint32_t n) -> uint32_t {
             if (a < RAM_SIZE) { n = std::min(n, RAM_SIZE - a); memcpy(out, g_ram + a, n); return n; }
             const uint32_t s = a - 0x02000000;
             if (s >= 0x4000 || n > 0x4000 - s) return 0;
             const u8* p = rt_slow_ptr(0x70000000 + s, n);
             if (p) memcpy(out, p, n);
             return p ? n : 0;
-        }, popups_add);
+        };
+        g_achievements = new pk::ra::Session(g_root, read, popups_add);
+        g_judge = new pk::ra::Judge(g_root, read, popups_add, pk::italian(g_set.get("language")));
+        g_achievements->on_unlock = [](uint32_t id) { g_judge->unlocked_by_session(id); };
     } else pk::ra::write_state(g_root, {"off", "", 0, 0});
 
     std::string card = g_set.get("save_card"), message;

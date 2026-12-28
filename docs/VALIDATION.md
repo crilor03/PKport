@@ -1,4 +1,4 @@
-# Final validation, 2026-12-27, version 0.16
+# Final validation, 2026-12-28, version 0.17
 
 "Automatic" means a test in `tests` that can be repeated. "By hand" means that only a person can settle it.
 
@@ -17,6 +17,10 @@
 | Sound | Measured, not listened to | Decoding and interpolation checked by numbers (`guest_math_test`); level compared with 0.14. **Open, by hand** |
 | Free camera | Automatic only | Turning, forward at six angles, walls, a random player in all 13 levels (`camera_test.ps1`). **Open, by hand**: the feel, and a level played through with it |
 | Buttons shown in the game | Yes | In the real window: they change within five pictures (`window_test.ps1`). **Open, by hand**: with a physical controller |
+| Free camera while a target is held | Yes | The right stick changes the target (`scene_test.ps1`). The flick of the mouse: arithmetic only (`mouse_test`) |
+| Hands and heads stay on their bodies | Yes | Compared with play recorded from the console (`DEMO.PSS` on the disc): the hand stays on the sleeve in every picture of a jump. In between, pictures of the worst moments before and after (`scene_test.ps1`) |
+| Enemy's figure and number in wide views | One enemy | The Coolflame of the first level, in four shapes of the picture and with the free camera at three angles. Other enemies use the same scene but were not reached |
+| Skipping scenes and films | Yes | In the real window: two films, the introduction of the last world; a short press skips nothing (`scene_test.ps1`) |
 | Loading screen, edges, marks round enemies | Yes | `drawing_fast`, `window_test.ps1`, `camera_test.ps1`; each fault was reproduced first |
 | Points, lines, the console's mixing of lines | Yes | Pixels of a test picture (`drawing_test`) |
 | Speed | Yes | 1920x1080: 59.9 steps per second always; 60, 90, 142 and 144 pictures per second as set (`speed_test.ps1`). With another game running beside it, 144 dropped at times to about 70 to 120; the game's own speed did not change |
@@ -28,17 +32,18 @@
 | Mods | Yes | Textures, sounds, music, a level file, in the running game (`mods_test.ps1`) |
 | Saves | Yes | `core_test`, launcher |
 | File dialogs, dropping files on the window | **Open, by hand** | The tests hand the file over directly |
-| **RetroAchievements** | | |
+| **Achievements** | | |
+| This computer's list unlocks at the right moment | Yes | The 11 levels and both bosses at their end, in one continuous game (`playthrough`); first meeting, weapon, saved game seen in play. Abilities, outfit and reinforcements: their places in memory come from public notes and were not reached by the tests |
 | The disc is identified | Yes | The real site knows it |
 | Conditions are judged on the game's memory, cards appear, casual only | Yes, with a pretend server | `ra_test.ps1` |
 | **The official set is retrieved; a first real unlock** | **Open, by hand** | Needs the login of the player |
 | **Project** | | |
 | The CHD is untouched | Yes | SHA-256 `DCE24A3C...D051B2`, the same as on the first day |
 | The package works on its own | Yes | Unpacked in a new folder with a space and an accent in its name: installation from the disc image, pictures, PLAY up to the game's menu (`package_test.ps1`) |
-| No data of the game in the package | Yes | `package.ps1` and `package_test.ps1`. `PKGame.exe` is derived from the game's program and must not be distributed |
+| No data of the game in the package, except the medallion as icon | Yes | `package.ps1` and `package_test.ps1`. `PKGame.exe` is derived from the game's program and must not be distributed |
 
 ## Why this is a release candidate
 
 The brief asks for a final program only when the game is finished and checked. Nothing known is broken or missing, but the open lines
-above cannot be settled by a machine. So the program is called 0.16, not 1.0. It becomes 1.0 when the story has been played through and a
+above cannot be settled by a machine. So the program is called 0.17, not 1.0. It becomes 1.0 when the story has been played through and a
 real achievement has been unlocked.

@@ -37,6 +37,7 @@ void vu_note_start(u32 entry);      // a start the fast translation does not kno
 void gfx_dma_write(u32 addr, u32 value);
 u32 gfx_dma_read(u32 addr);
 void gfx_start_threads();           // from now on drawing happens beside the game, as on the console
+void gfx_list_ready();              // the matrices for the picture just started are up to date
 void gfx_submit(std::function<void()> job); // runs after everything drawn so far
 void gfx_finish();                  // waits until everything submitted is done
 void gfx_poll();                    // tells the game which transfers have ended

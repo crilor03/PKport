@@ -33,6 +33,7 @@ __pycache__/
 /config/*.local*
 /config/game.ini
 /config/mods.json
+/config/achievements.json
 /mods/
 *.token
 *.secret

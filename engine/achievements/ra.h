@@ -1,5 +1,6 @@
-// RetroAchievements, casual mode only. The conditions of the achievements come from the server and are judged by the
-// official library (rcheevos); this project contains no list of achievements, no conditions and no game number.
+// Two lists of achievements. The one of RetroAchievements, casual mode only: its conditions come from the server and are
+// judged by the official library (rcheevos); this project contains nothing of it, not even the game's number. And a list
+// of this project's own (here.cpp), which needs no connection and no account and never leaves this computer.
 //
 // The game uses Session. The launcher uses the functions that wait for an answer.
 #pragma once
@@ -7,6 +8,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -33,6 +35,7 @@ struct Item {
     float percent = 0;
     bool unlocked = false;
     int64_t when = 0;                                       // 0 when the server did not say
+    std::string conditions;                                 // the site's, so that they can be judged without a connection
 };
 struct Known {
     std::string user, game, notice, time;                   // notice: a warning of the server about this program
@@ -63,6 +66,33 @@ struct State { std::string state, message; int unlocked = 0, total = 0; };      
 void write_state(const fs::path& root, const State& s);
 State read_state(const fs::path& root);
 
+// --- on this computer -------------------------------------------------------------------------------------
+// What was unlocked here, with or without an account: config/achievements.json. "own" are the numbers of this project's
+// list, "site" those of the site.
+struct Here {
+    struct One { int64_t when = 0; std::string progress; float percent = 0; };      // when: 0 while it is locked
+    std::map<uint32_t, One> own, site;
+};
+Here load_here(const fs::path& root);
+bool save_here(const fs::path& root, const Here& h);
+Known own_list(const Here& h, bool italian);                // pictures: "art:<name>:<x>:<y>:<width>:<height>", a part of one from the player's disc
+bool own_picture(const std::string& badge, std::string& name, float (&part)[4]);
+void add_here(Known& site, const Here& h);                  // the site's list, with what was unlocked on this computer
+
+// Judges while the game runs: the own list always, the site's while nobody else does.
+class Judge {
+public:
+    using Read = uint32_t (*)(uint32_t address, uint8_t* out, uint32_t count);
+    Judge(fs::path root, Read read, std::function<void(const Popup&)> popup, bool italian);
+    ~Judge();
+    void frame(bool session_active);                        // once per picture
+    void unlocked_by_session(uint32_t id);
+    void finish();
+    struct Inner;
+private:
+    Inner* in;
+};
+
 class Session {
 public:
     using Read = uint32_t (*)(uint32_t address, uint8_t* out, uint32_t count);  // console addresses, as the library lists them
@@ -71,6 +101,8 @@ public:
     void frame();                                           // once per picture of the game, from its own thread
     void finish(double seconds);                            // gives unsent unlocks a last chance; then the session is over
     const State& state() const;
+    bool active() const;                                    // the site's achievements are being judged here
+    std::function<void(uint32_t)> on_unlock;
     struct Inner;
 private:
     Inner* in;

@@ -4,6 +4,7 @@
 
 #include "camera.h"
 #include "runtime.h"
+#include "scene.h"
 
 #include <algorithm>
 #include <atomic>
@@ -30,7 +31,7 @@ SkipView skip_view() { return {g_progress, g_offer, g_skipping}; }
 void skip_vblank() {
     const u64 now = kernel_vblanks();
     const u16 buttons = pad_held();
-    const bool held = buttons & PadCross, scene = camera_scene();
+    const bool held = buttons & PadCross, scene = camera_scene() && !scene_asks();      // the results of a level wait for a button
     if (!held) { g_fresh = true; g_takes = false; }
     if (g_skipping) {
         if (scene && now - g_from < kLongest) return;

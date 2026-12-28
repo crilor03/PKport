@@ -8,7 +8,7 @@
 114cb8     hle_one             # sceSifSyncIop
 1147f0     hle_load_module     # sceSifLoadModule
 10ed60     hle_printf          # scePrintf
-125a68     hle_printf          # printf
+125a68     hle_libc_printf          # printf
 110010     hle_rpc_register    # sceSifRegisterRpc
 110428     hle_rpc_loop        # sceSifRpcLoop
 110d60     hle_file_open       # sceOpen
@@ -18,6 +18,7 @@
 111610     hle_file_write      # sceWrite
 175dd0     +hle_frustum       # engine: remembers the perspective (left, right, bottom, top, near, far)
 2d2d70     +hle_frustum       # glFrustum, always called with the same values right after
+194cb0     +hle_list_ready      # engine: called right after the matrices of everything drawn were refreshed (0x1978e0)
 23b870     +hle_camera_reads   # script function PAD2_ReadAnalogJoystickMarioMode: the hero listens to the stick
 15a4f0     +hle_camera_steer    # engine: front axis of a matrix; one caller is about to compare it with where the stick points
 209c50     +hle_camera_move    # engine camera: hands the wanted place and the speeds to the movement code

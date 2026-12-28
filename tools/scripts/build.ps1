@@ -16,6 +16,9 @@ if ($Translate) {
     python -I "$root\tools\scripts\recompile_vu.py" "$root\build\generated\vu_programs.cpp" "$files\programs" "$files\files\SLUS_204.78"
     if ($LASTEXITCODE) { exit 1 }
 }
+# The programs wear the PK medallion of the player's own disc, once the launcher has made its pictures.
+$medal = "$root\assets\processed\launcher\medal.png"; $icon = "$root\build\pk.ico"
+if ((Test-Path $medal) -and (-not (Test-Path $icon) -or (Get-Item $icon).LastWriteTime -lt (Get-Item $medal).LastWriteTime)) { & "$root\tools\scripts\make_icon.ps1" -From $medal -To $icon }
 & $cmake -S $root -B "$root\build\dev" -G Ninja "-DCMAKE_CXX_COMPILER=$cxx" "-DCMAKE_C_COMPILER=$($cxx -replace 'clang\+\+', 'clang')" | Out-File "$root\logs\configure.log"
 if ($LASTEXITCODE) { Get-Content "$root\logs\configure.log" -Tail 30; exit 1 }
 $t = Get-Date

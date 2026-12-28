@@ -6,7 +6,7 @@ $root = (Resolve-Path "$PSScriptRoot\..").Path
 Set-Location $root
 $base = "temp\pcside_$(Get-Date -Format yyyyMMddHHmmss)"
 New-Item -ItemType Directory -Force $base | Out-Null
-$tour = @(Get-Content tests\playthrough.txt | Where-Object { $_ -match '^(START|MAP1|WLD1LV[123]) ' }) + 'WLD1LV1 1000 poke d02a40 ffffffff', 'WLD1LV1 1000 poke d02a44 ffffffff'
+$tour = @(Get-Content tests\playthrough.txt | Where-Object { $_ -match '^(START|MAP1|WLD1LV[123]) ' }) + 'WLD1LV1 1000 poke d02e50 ffffffff', 'WLD1LV1 1000 poke d02e54 ffffffff'
 $tour | Set-Content "$base\tour.txt" -Encoding ascii
 $env:PK_TOUR = "$root\$base\tour.txt"; $env:PK_SPEED = '0'
 $p = Start-Process build\dev\boot_probe.exe -WindowStyle Hidden -PassThru -RedirectStandardOutput "$base\game.log" -ArgumentList 'assets\extracted\files\SLUS_204.78', 'assets\extracted\disc\game.bin', "$base\card", 600

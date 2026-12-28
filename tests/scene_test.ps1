@@ -1,0 +1,60 @@
+# Scenes, targets and moving characters. About 35 seconds, nine runs at once:
+# the enemy's green figure with the free camera, holding a button to skip, changing target, the right stick in the hint,
+# characters that stay in one piece between two pictures, and the memory where RetroAchievements looks for things.
+$root = (Resolve-Path "$PSScriptRoot\..").Path
+Set-Location $root
+$dir = "temp\scene_$(Get-Date -Format yyyyMMddHHmmss)"
+$script:checks = 0; $script:bad = 0
+function Check($name, $ok) { $script:checks++; if ($ok) { "ok    $name" } else { "FAIL  $name"; $script:bad++ } }
+function Start-Run($name, $map, $seconds, $buttons, $settings) {
+    New-Item -ItemType Directory -Force "$dir\$name" | Out-Null
+    $settings.PK_SPEED = '0'; $settings.PK_SHOT_DIR = "$dir\$name" -replace '\\', '/'
+    foreach ($k in $settings.Keys) { Set-Item "Env:$k" $settings[$k] }
+    $p = Start-Process build\dev\boot_probe.exe -WindowStyle Hidden -PassThru -RedirectStandardOutput "$dir\$name.log" -ArgumentList 'assets\extracted\files\SLUS_204.78', 'assets\extracted\disc\game.bin', "$dir\card_$name", $seconds, $buttons, $map
+    foreach ($k in $settings.Keys) { Remove-Item "Env:$k" }
+    $p
+}
+$enemy = '1450:68:-35:-14'                      # there the first enemy of the game is explained
+$all = @(
+    (Start-Run 'figure' 'Wld1Lv1' 50 'start@60' @{ PK_END = '2202'; PK_SHOTS = '2200'; PK_ASPECT = '1.7778'; PK_GO = $enemy; PK_DUMP_RAM = '1500' }),
+    (Start-Run 'figure_free' 'Wld1Lv1' 50 'start@60' @{ PK_END = '2202'; PK_SHOTS = '2200'; PK_ASPECT = '1.7778'; PK_GO = $enemy; PK_CAMERA = '1500:45:-4:0' }),
+    (Start-Run 'held' 'Wld1Lv1' 50 'start@60' @{ PK_SHOTS = '1500'; PK_GO = $enemy; PK_HUD = '1'; PK_END = '3500'; PK_STICK = '1990:100:128:128:128:128:4000' }),
+    (Start-Run 'tapped' 'Wld1Lv1' 50 'start@60' @{ PK_SHOTS = '1500'; PK_GO = $enemy; PK_HUD = '1'; PK_END = '2200'; PK_STICK = '1990:40:128:128:128:128:4000' }),
+    (Start-Run 'results' 'Wld1Lv1' 50 'start@60' @{ PK_SHOTS = '1500'; PK_GO = '1900:76.87:6.86:10.47'; PK_HUD = '1'; PK_END = '3000'; PK_STICK = '2020:90:128:128:128:128:4000' }),
+    (Start-Run 'pieces' 'Wld2Lv2' 50 'bot:11' @{ PK_END = '2700'; PK_SHOTS = '1500'; PK_BETWEEN = '1' }),
+    (Start-Run 'target' 'Wld2Lv3' 50 'bot:35' @{ PK_END = '1822'; PK_SHOTS = '1820'; PK_MARKS = '1'; PK_CAMERA = '1670:20:1.5:0'; PK_CAMERA_FROM = '1669'; PK_STICK = '1700:150:128:128:128:128:200' }),
+    (Start-Run 'target_next' 'Wld2Lv3' 50 'bot:35' @{ PK_END = '1822'; PK_SHOTS = '1820'; PK_MARKS = '1'; PK_CAMERA = '1670:20:1.5:0'; PK_CAMERA_FROM = '1669'; PK_STICK = '1700:150:255:128:128:128:200' }),
+    (Start-Run 'hint' 'Wld1Lv1' 50 'bot:24' @{ PK_END = '1892'; PK_SHOTS = '1890'; PK_STICKS = '1'; PK_POKE = '1500+:b4040c=5d3a' }))
+$all | Wait-Process -Timeout 100
+foreach ($p in $all) { if (-not $p.HasExited) { $p.Kill() } }
+Add-Type -AssemblyName System.Drawing
+# share of clearly green points in a part of the picture (fractions)
+function Colour($file, $x0, $y0, $x1, $y1, $test) {
+    if (-not (Test-Path $file)) { return -1 }
+    $b = [Drawing.Bitmap]::FromFile((Resolve-Path $file)); $n = 0; $all = 0
+    for ($y = [int]($y0 * $b.Height); $y -lt $y1 * $b.Height; $y += 2) { for ($x = [int]($x0 * $b.Width); $x -lt $x1 * $b.Width; $x += 2) { $all++; if (& $test $b.GetPixel($x, $y)) { $n++ } } }
+    $b.Dispose(); 100 * $n / $all
+}
+$green = { param($c) $c.G -gt 90 -and $c.R -lt 60 -and $c.B -lt 60 }
+$a = Colour "$dir\figure\Wld1Lv1_2200.png" 0.5 0 1 0.6 $green; $b = Colour "$dir\figure_free\Wld1Lv1_2200.png" 0.5 0 1 0.6 $green; $left = Colour "$dir\figure_free\Wld1Lv1_2200.png" 0 0 0.45 0.6 $green
+Check "the enemy's figure stands in its green sheet ($([math]::Round($a, 1)) %), also when the scene began with the free camera ($([math]::Round($b, 1)) %)" ($a -gt 3 -and [math]::Abs($a - $b) -lt 1.5 -and $left -lt 0.5)
+$ram = [IO.File]::ReadAllBytes((Get-ChildItem "$dir\figure\*.ram" | Select-Object -First 1).FullName)
+Check 'memory as on the console: level, disc number and data where RetroAchievements looks' ([BitConverter]::ToUInt32($ram, 0xd032d0) -eq 1 -and [Text.Encoding]::ASCII.GetString($ram, 0x360dcc, 13) -eq 'SLUS_204.78;1' -and (Select-String "$dir\figure.log" -Pattern 'fix@00b247d0' -Quiet))
+Remove-Item "$dir\figure\*.ram" -Confirm:$false
+$hud = @(Select-String "$dir\held.log" -Pattern '^hud on at (\d+), picture (\d+)' | ForEach-Object { , @([int]$_.Matches[0].Groups[1].Value, [int]$_.Matches[0].Groups[2].Value) })
+Check "held, the button skips the scene: $(($hud[-1])[1] - 2030) pictures drawn instead of over 1200" ((Select-String "$dir\held.log" -Pattern '^scene: skipped by the player' -Quiet) -and ($hud[-1])[0] -gt 3000 -and ($hud[-1])[1] -lt 2500)
+Check 'a short press skips nothing' (-not (Select-String "$dir\tapped.log" -Pattern 'skipped by the player' -Quiet))
+$end = Get-Content "$dir\results.log" -Raw
+Check 'a skipped end of a level stops at the results, which wait for a button' ($end -match '(?s)scene ends at 2\d\d\d.*scene: skipped by the player' -and $end -notmatch '(?s)skipped by the player.*scene begins')
+$kept = [regex]::Match((Get-Content "$dir\pieces.log" -Raw), '(\d+) pieces kept with their body, up to (\d+) pixels away otherwise')
+$lists = [regex]::Match((Get-Content "$dir\pieces.log" -Raw), 'lists read with fresh matrices: (\d+), others (\d+)')
+Check "bodies and their stiff pieces come from the same moment, as on the console ($($lists.Groups[1].Value) pictures of the level, all of them)" ([int]$lists.Groups[1].Value -gt 1500 -and [int]$lists.Groups[2].Value -lt 1200)       # the others: loading, where nothing moves
+Check "head and hands stay on the body in between ($($kept.Groups[1].Value) times, else up to $($kept.Groups[2].Value) pixels away)" ([int]$kept.Groups[1].Value -gt 1000)
+$marks = @(foreach ($n in 'target', 'target_next') { @(Select-String "$dir\$n.log" -Pattern '^target marked').Count })
+$d = [double]::Parse((python -I tests\picture_compare.py "$dir\target\Wld2Lv3_1820.png" "$dir\target_next\Wld2Lv3_1820.png"), [Globalization.CultureInfo]::InvariantCulture)
+Check "with the free camera on, the right stick changes the target held with R2 (the view turns to it: difference $([math]::Round($d, 1)))" ($marks[0] -gt 50 -and $marks[1] -gt 50 -and $d -gt 4)$blue = { param($c) $c.B -gt 200 -and $c.R -lt 60 -and $c.G -lt 60 }; $red = { param($c) $c.R -gt 60 -and $c.G -lt 30 -and $c.B -lt 30 }
+$blue = { param($c) $c.B -gt 200 -and $c.R -lt 60 -and $c.G -lt 60 }
+Check 'the hint for targets shows the right stick' ((Colour "$dir\hint\Wld1Lv1_1890.png" 0.5 0.2 0.7 0.4 $blue) -gt 5)
+Check 'nothing stopped' (@(Select-String "$dir\*.log" -Pattern '^CRASH|^STOP: (?!time limit)').Count -eq 0)
+"$script:checks checks, $script:bad failures; pictures in $dir"
+exit $script:bad

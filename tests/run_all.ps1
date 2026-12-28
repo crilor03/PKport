@@ -1,4 +1,4 @@
-# Every test, about six minutes. Independent parts run at the same time.
+# Every test, about seven minutes. Independent parts run at the same time.
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 Set-Location $root
 New-Item -ItemType Directory -Force "$root\temp" | Out-Null
@@ -37,6 +37,8 @@ Add-Job1 'window' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-F
 $jobs['window'] | Wait-Process -Timeout 90
 Add-Job1 'camera' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\camera_test.ps1')
 $jobs['camera'] | Wait-Process -Timeout 120
+Add-Job1 'scenes' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tests\scene_test.ps1')
+$jobs['scenes'] | Wait-Process -Timeout 120
 $jobs['playthrough'] | Wait-Process -Timeout 600
 $failed = 0
 foreach ($n in $jobs.Keys) {

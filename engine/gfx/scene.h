@@ -17,6 +17,7 @@ void scene_trace(const char* path);                            // starts a draw 
 u64 scene_shown();                                             // pictures presented so far
 void scene_report();
 bool scene_playing();                                                        // the panel with the hero's health was in the last picture
+bool scene_asks();                                                           // a button is on the screen: the game waits for the player
 // Other pictures for the buttons in the game's lettering: sets 1 to 3, four times as large as the original (set 0).
 struct PromptPlace { u32 x0, y0, x1, y1; };                    // of a button, in the original's 256 x 256
 void scene_prompts(u32 set, const std::vector<PromptPlace>& places, std::vector<u32>&& pictures);     // before the game starts

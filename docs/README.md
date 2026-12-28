@@ -3,8 +3,8 @@
 Unofficial, for personal use. The game's original program is translated ahead of time into a native 64-bit Windows program,
 with a Direct3D 11 renderer, its own sound, and a launcher. No emulator is used.
 
-**State: release candidate 0.16.** Everything is built and passes the automatic tests, but two things still need a person:
-playing the story from start to end, and a first real achievement with a real account. See `VALIDATION.md`.
+**State: release candidate 0.17.** Everything is built and passes the automatic tests, but two things still need a person:
+playing the story from start to end, and a first unlock on the RetroAchievements site with a real account. See `VALIDATION.md`.
 
 ## Start
 
@@ -19,16 +19,18 @@ Windows 10 or 11, 64 bit; a graphics card with Direct3D 11; a processor with SSE
 
 | Action | Key | | Action | Key |
 |---|---|---|---|---|
-| Move | W A S D | | Cross (jump, confirm) | Space |
-| Aim, while R1 is held | Mouse, or I J K L | | Square (attack) | F, left mouse button |
-| Menus, directional buttons | Arrows | | Circle | E, wheel button |
-| Start | Enter | | Triangle (back) | Q |
-| Select | Tab | | R1 (aim in first person) | Left Shift, right mouse button |
-| Full screen | F11 or Alt+Enter | | L1, L2, R2 | 1, 2, 3 |
-| Free the mouse | Esc | | L3, R3 | Z, X |
+| Move | W A S D | | Jump, confirm (Cross) | Space |
+| Camera, next target | Mouse, or I J K L | | Fire, action (Square) | F, left mouse button |
+| Menus, directional buttons | Arrows | | Lock on a target (R2, held) | 3 |
+| Pause, start | Enter | | Look around (R1, held) | Left Shift, right mouse button |
+| Select | Tab | | Change outfit (Circle) | E, wheel button |
+| Full screen | F11 or Alt+Enter | | Back, in menus (Triangle) | Q |
+| Free the mouse | Esc | | **Skip a scene, text or film** | Hold Space until the ring is full |
 
 Click once in the game's window to use the mouse. As on the console, the camera follows the hero by itself and can be turned only while
-aiming. With **SETTINGS, CAMERA, Free camera** the right stick or the mouse turns it at any time; hold R2 to bring it behind the hero.
+looking around. With **SETTINGS, CAMERA, Free camera** the right stick or the mouse turns it at any time. While you lock on a target
+the game has the camera, and the stick or a flick of the mouse changes target; then the free camera comes back.
+On a controller, hold A (X on PlayStation controllers) to skip.
 The game shows the buttons of what you are using and changes them at once. To end the game, press STOP in the launcher or Alt+F4.
 Controllers work as they are; buttons, keys and mouse buttons can be changed in SETTINGS.
 
@@ -49,12 +51,13 @@ The launcher changes these. They are kept in `config\game.ini`:
 | `camera`, `camera_speed`, `camera_invert` | `original` or `free`; speed and direction of the stick |
 | `button_prompts` | `auto`, `xbox`, `keyboard` or `console` |
 | `videos`, `volume_...`, `stick_dead_zone`, `rumble`, `mouse...`, `key_...`, `pad_...` | Videos, sound, controls |
-| `achievements` | `1` connects while playing, after a login in the launcher |
+| `achievements` | `1`: they unlock while playing, on this computer; also on the site after a login in the launcher |
 | `save_card`, `dump_assets`, `language` | Card in use, copies for making mods, language of the launcher |
 
 ## Known differences from the console
 
-- The free camera is an addition. Scenes and first person (R1) are left to the game. The levels were built for their own camera, so from
+- Skipping scenes is an addition. A skipped scene runs to its end out of sight, so nothing it does is lost.
+- The free camera is an addition. Scenes, targets and first person (R1) are left to the game. The levels were built for their own camera, so from
   some angles something unfinished may be seen. The words "PRESS START" on the title are a picture and stay as they are.
 - The console mixes each line of the picture with the next one, against the flicker of televisions. Here the picture is clear;
   SETTINGS, GRAPHICS, Television softness brings the console's look back.

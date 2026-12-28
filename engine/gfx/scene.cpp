@@ -838,8 +838,6 @@ void arrange_copies(float wide) {
         }
     }
 }
-// In a wider view, things drawn on the screen keep their shape: the panels in the corners stay there, marks stay
-// on what they mark. Only what covers the whole width (fades, bars, backgrounds) is stretched.
 // Where the hero's helper tells what an enemy is, a green sheet covers the right half of the picture, and in it are the
 // enemy's figure, turning on itself, and its number. The figure stands in the world, before anything else in the list:
 // a wider view brings it nearer to the middle, and it goes back to its place in the sheet.
@@ -871,7 +869,10 @@ bool arrange_figure(float wide) {
     }
     return true;
 }
-void arrange_flat(float wide) {    Frame& f = g_frame_now;
+// In a wider view, things drawn on the screen keep their shape: the panels in the corners stay there, marks stay
+// on what they mark. Only what covers the whole width (fades, bars, backgrounds) is stretched.
+void arrange_flat(float wide) {
+    Frame& f = g_frame_now;
     arrange_copies(wide);
     const bool identified = arrange_figure(wide);
     // The four corners of the frame round an enemy: they may come close to the panels.
@@ -945,7 +946,8 @@ void arrange_flat(float wide) {    Frame& f = g_frame_now;
 }
 u32 g_saved;                                                // the surface of the picture given last
 std::atomic<float> g_view_wide{1}, g_view_margin{0};
-std::atomic<bool> g_playing{false};
+std::atomic<bool> g_playing{false}, g_asks{false};
+bool only_mentioned(float x0, float x1, float y) { return x1 - x0 < 14.5f && x0 > 110 && y > 310; }
 void finish_picture(u32 shown, float wide, float margin, double time) {
     flush();
     static float wide_before = 1, margin_before = 0;
@@ -964,6 +966,15 @@ void finish_picture(u32 shown, float wide, float margin, double time) {
     bool panel = false;                                     // the base of the hero's panel, of the last level's too
     for (auto& step : f.steps) panel |= step.state.texture == 0xb2cef96d70e83021;
     g_playing = panel;
+    // One of the four round buttons on the screen: the game waits for the player. In the helper's texts, which are at the
+    // bottom, right of the helper, and smaller, a button is only mentioned.
+    bool asks = false;
+    for (auto& step : f.steps) if (step.state.texturing == Texturing::Image && step.state.texture == kLettering) for (u32 i = step.first; i + 5 < step.first + step.count; i += 6) {
+        float s = 0, t = 0, x0 = 1e9f, x1 = -1e9f, y = 0;
+        for (u32 k = i; k < i + 6; k++) { const Vertex& v = f.vertices[k]; s += v.s / v.q * 256 / 6; t += v.t / v.q * 256 / 6; y += v.y / 6; x0 = std::min(x0, v.x); x1 = std::max(x1, v.x); }
+        asks |= s < 88 && t > 42 && t < 62 && !only_mentioned(x0, x1, y);
+    }
+    g_asks = asks;
     static const bool tell_marks = getenv("PK_MARKS");      // tests: where the frame round a target is
     if (tell_marks) for (auto& step : f.steps) if (step.state.texture == 0x1fb5ad96d606abfb && step.count) { printf("target marked at %.0f %.0f, picture %llu\n", f.vertices[step.first].x, f.vertices[step.first].y, (unsigned long long)g_frames.load()); break; }
     if (tell_marks) for (auto& step : f.steps) if (step.state.texture == kLettering) for (u32 i = step.first; i + 2 < step.first + step.count; i += 3) {
@@ -1054,6 +1065,7 @@ void scene_log_motions(bool on) { g_log_motions = on; }
 bool scene_save(const char* png) { gfx_finish(); flush(); return render_save(g_saved, 448, png); }
 u64 scene_shown() { return g_frames; }
 bool scene_playing() { return g_playing; }
+bool scene_asks() { return g_asks; }
 void scene_report() {
     if (g_pictures_moved + g_pictures_still) printf("  in between: %llu pictures, %llu without; objects recognised %llu, not %llu (no inverse %llu, never seen %llu, too far %llu)\n", (unsigned long long)g_pictures_moved,
         (unsigned long long)g_pictures_still, (unsigned long long)g_matched, (unsigned long long)g_unmatched, (unsigned long long)g_no_inverse, (unsigned long long)g_no_look, (unsigned long long)g_far);

@@ -27,6 +27,7 @@ struct Session::Inner {
     fs::path root;
     Read read;
     std::function<void(const Popup&)> popup;
+    std::function<void(uint32_t)> told;
     rc_client_t* client = nullptr;
     Account who;
     std::string hash;
@@ -96,6 +97,7 @@ struct Session::Inner {
             char url[256];
             if (rc_client_achievement_get_image_url(a, RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED, url, sizeof url) == RC_OK) x.badge = url;
             if (rc_client_achievement_get_image_url(a, RC_CLIENT_ACHIEVEMENT_STATE_ACTIVE, url, sizeof url) == RC_OK) x.badge_locked = url;
+            for (auto& y : before.items) if (y.id == x.id) x.conditions = y.conditions;
             if (x.progress.empty() && !x.unlocked && before.user == k.user) for (auto& y : before.items) if (y.id == x.id) { x.progress = y.progress; x.percent = y.percent; }
             k.items.push_back(x);
         }
@@ -120,6 +122,7 @@ struct Session::Inner {
                 const Known k = remember();
                 state.unlocked = k.unlocked();
                 write_state(root, state);
+                if (told) told(a->id);
                 break;
             }
             case RC_CLIENT_EVENT_GAME_COMPLETED: popup({Popup::Info, "RetroAchievements", "completed", "", 0}); break;
@@ -217,6 +220,7 @@ Session::Session(fs::path root, Read read, std::function<void(const Popup&)> pop
 }
 void Session::frame() {
     if (!in->client || in->step == Inner::Over) return;
+    in->told = on_unlock;
     in->answers();
     if (in->step == Inner::Idle && now() >= in->again) in->start();
     rc_client_do_frame(in->client);
@@ -239,5 +243,6 @@ void Session::finish(double seconds) {
     write_state(in->root, in->state);
 }
 const State& Session::state() const { return in->state; }
+bool Session::active() const { return in->step == Inner::Playing; }
 Session::~Session() { finish(0); delete in; }
 } // namespace pk::ra
