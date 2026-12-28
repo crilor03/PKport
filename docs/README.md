@@ -3,7 +3,7 @@
 Unofficial, for personal use. The game's original program is translated ahead of time into a native 64-bit Windows program,
 with a Direct3D 11 renderer, its own sound, and a launcher. No emulator is used.
 
-**State: release candidate 0.21.** Everything is built and passes the automatic tests, but two things still need a person:
+**State: release candidate 0.22.** Everything is built and passes the automatic tests, but two things still need a person:
 playing the story from start to end, and a first unlock on the RetroAchievements site with a real account. See `VALIDATION.md`.
 
 ## Start
@@ -49,7 +49,7 @@ The launcher changes these. They are kept in `config\game.ini`:
 | `window_width`, `window_height`, `fullscreen` | Window size, or `fullscreen = 1` (borderless) |
 | `monitor`, `audio_device`, `controller` | Screen, sound output, controller |
 | `texture_filter` | `original`, `sharp` or `pixel` |
-| `view_distance` | How far away things keep moving, in times the console's distance; `0` is no limit |
+| `view_distance` | How far away things are seen and keep moving, in times the console's distance; `0` is no limit |
 | `tv_softness` | `1` mixes each line with the next, as the console does for televisions |
 | `camera`, `camera_speed`, `camera_invert` | `original` or `free`; speed and direction of the stick |
 | `button_prompts` | `auto`, `xbox`, `keyboard` or `console` |

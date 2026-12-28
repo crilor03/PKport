@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22 - 2026-12-29
+
+- Render distance: coins and other things are now also *seen* farther away, not only kept moving. The game leaves out a coin 30 units from the
+  camera; one kept moving at that edge swells and shrinks, and so went in and out of view. The nearest far ones get glow, trail and shadow,
+  as long as there is room: the engine has 500 places for effects and ten for shadows, and shots need them too.
+- Free camera: after a target or first person (R1) is let go, the view goes on from where it is and moves behind the hero, without a jump. The
+  camera also goes to a target more softly.
+- Launcher: NEW SAVE instead of NEW CARD, and `save slot` with its name at the bottom; the other texts about cards speak of saves too.
+
 ## 0.21 - 2026-12-28
 
 - The larger, sharper panels, numbers, letters and menus of 0.20 are gone, with their setting. The game's signs look as before.

@@ -14,6 +14,8 @@ function Start-Run($name, $map, $seconds, $buttons, $settings) {
 }
 $all = @(
     (Start-Run 'turn' 'Wld2Lv2' 20 'start@60' @{ PK_SHOTS = '1700'; PK_CAMERA = '1520:45:2:0'; PK_CAMERA_LOG = '1'; PK_STICK = '1600:40:128:128:128:0:0' }),
+    (Start-Run 'release' 'Wld2Lv3' 30 'bot:35' @{ PK_END = '1912'; PK_CAMERA = '1670:20:1.5:0'; PK_CAMERA_FROM = '1669'; PK_CAMERA_PATH = '1'; PK_STICK = '1700:150:128:128:128:128:200' }),
+    (Start-Run 'first_person' 'Wld1Lv2' 30 'start@60' @{ PK_END = '1862'; PK_CAMERA = '1560:20:1.5:0'; PK_CAMERA_FROM = '1500'; PK_CAMERA_PATH = '1'; PK_SHOTS = '1860'; PK_STICK = '1700:100:128:128:128:128:800' }),
     (Start-Run 'off' 'Wld2Lv2' 20 'start@60' @{ PK_SHOTS = '1700'; PK_CAMERA_LOG = '1'; PK_STICK = '1600:12:128:128:128:0:0' }),
     (Start-Run 'mark43' 'Wld2Lv2' 30 'bot:11' @{ PK_SHOTS = '2324'; PK_STICK = '2310:280:128:128:128:128:200' }),
     (Start-Run 'mark169' 'Wld2Lv2' 30 'bot:11' @{ PK_SHOTS = '2324'; PK_ASPECT = '1.7778'; PK_STICK = '2310:280:128:128:128:128:200' }),
@@ -28,6 +30,13 @@ if ($lines.Count -gt 10) {
     $right = [math]::IEEERemainder($lines[-1][3] - $lines[-1][0] - 180, 360)      # the game itself lets a few degrees pass
     Check "forward goes away from the camera (off by $([math]::Round($right)) degrees)" ([math]::Abs($right) -lt 12)
 } else { Check 'the free camera ran' $false }
+# back from a target (R2) and from first person (R1), the hero standing still: the largest change of the camera's speed from one picture to the next
+foreach ($t in @('release', 1850, 'a target'), @('first_person', 1800, 'first person')) {
+    $path = @(Select-String "$dir\$($t[0]).log" -Pattern '^path (\d+): (\S+) (\S+) (\S+) looks' | ForEach-Object { $g = $_.Matches[0].Groups; , @(1..4 | ForEach-Object { [double]::Parse($g[$_].Value, [Globalization.CultureInfo]::InvariantCulture) }) } | Where-Object { $_[0] -ge $t[1] - 2 -and $_[0] -le $t[1] + 60 })
+    $jolt = 0.0
+    for ($i = 2; $i -lt $path.Count; $i++) { if ($path[$i][0] - $path[$i - 2][0] -ne 2) { continue }; $s = 0; foreach ($k in 1, 2, 3) { $s += [math]::Pow($path[$i][$k] - 2 * $path[$i - 1][$k] + $path[$i - 2][$k], 2) }; $jolt = [math]::Max($jolt, [math]::Sqrt($s)) }
+    Check "back from $($t[2]) the camera moves without a jolt ($([math]::Round($jolt, 3)) units)" ($path.Count -gt 50 -and $jolt -lt 0.06)
+}
 Check 'without the setting the game keeps its own camera' (-not (Select-String "$dir\off.log" -Pattern '^camera: mine' -Quiet))
 Check 'a random player with the free camera: nothing stops' (@(Select-String "$dir\wild.log" -Pattern '^camera: mine').Count -gt 20 -and (Select-String "$dir\wild.log" -Pattern '^STOP: time limit' -Quiet) -and -not (Select-String "$dir\wild.log" -Pattern '^CRASH' -Quiet))
 Add-Type -AssemblyName System.Drawing

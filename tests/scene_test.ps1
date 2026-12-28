@@ -20,6 +20,7 @@ function Start-Run($name, $map, $seconds, $buttons, $settings) {
 }
 foreach ($n in 'station', 'hurt') { & "$PSScriptRoot\site_list.ps1" "$dir\judge_$n" }
 $enemy = '1450:68:-35:-14'                      # there the first enemy of the game is explained
+$corridor = '1720:-6.60:4.09:1.80,1840:20.93:-15.75:12.65,1960:-33.37:-46.19:3.90,2080:31.47:1.09:0.40'      # past several coins, then to where they are seen from afar
 $all = @(
     (Start-Run 'figure' 'Wld1Lv1' 50 'start@60' @{ PK_END = '2202'; PK_SHOTS = '2200'; PK_ASPECT = '1.7778'; PK_GO = $enemy; PK_DUMP_RAM = '1500'; PK_POSES = '1' }),
     (Start-Run 'figure_free' 'Wld1Lv1' 50 'start@60' @{ PK_END = '2202'; PK_SHOTS = '2200'; PK_ASPECT = '1.7778'; PK_GO = $enemy; PK_CAMERA = '1500:45:-4:0' }),
@@ -38,6 +39,9 @@ $all = @(
     (Start-Run 'menu' 'MAP1' 30 'start@60,start@120' @{ PK_END = '702'; PK_SHOTS = '700'; PK_STICKS = '1' }),
     (Start-Run 'near' 'Wld3Lv1' 50 'start@60' @{ PK_END = '1602'; PK_DUMP_RAM = '1600'; PK_DISTANCE = '1' }),
     (Start-Run 'far' 'Wld3Lv1' 50 'start@60' @{ PK_END = '1602'; PK_DUMP_RAM = '1600'; PK_DISTANCE = '4' }),
+    (Start-Run 'coins_near' 'Wld1Lv3' 50 'start@60' @{ PK_END = '2182'; PK_DISTANCE = '1'; PK_GO = $corridor; PK_COUNT = '32b03d11eace4d89'; PK_SHOTS = '2181'; PK_CAMERA = '1500:100000:1.5:0' }),
+    (Start-Run 'coins_far' 'Wld1Lv3' 50 'start@60' @{ PK_END = '2182'; PK_DISTANCE = '4'; PK_GO = $corridor; PK_COUNT = '32b03d11eace4d89'; PK_SHOTS = '2181'; PK_CAMERA = '1500:100000:1.5:0' }),
+    (Start-Run 'coins_all' 'Wld1Lv3' 50 'start@60' @{ PK_END = '2182'; PK_DISTANCE = '0'; PK_GO = $corridor; PK_COUNT = '32b03d11eace4d89'; PK_SHOTS = '2181'; PK_CAMERA = '1500:100000:1.5:0' }),
     (Start-Run 'names' 'Wld1Lv1' 50 'cross@100' @{ PK_END = '900'; PK_VIDEOS = '1' }))
 $all | Wait-Process -Timeout 100
 foreach ($p in $all) { if (-not $p.HasExited) { $p.Kill() } }
@@ -75,6 +79,10 @@ Check 'L2, "next target", changes the target held' (@($aimed | Where-Object { $_
 $mark = foreach ($n in 'near', 'far') { $m = [IO.File]::ReadAllBytes((Get-ChildItem "$dir\$n\*.ram" | Select-Object -First 1).FullName); foreach ($actor in 0x159de64, 0x155f784) { ($m[[BitConverter]::ToUInt32($m, $actor + 4) + 0x29] -band 0x80) -ne 0 } }
 Remove-Item "$dir\near\*.ram", "$dir\far\*.ram" -Confirm:$false
 Check "render distance: a far coin stands still as on the console, and moves when it is set higher; an enemy keeps his distance ($($mark -join ' '))" ($mark[0] -and $mark[1] -and -not $mark[2] -and $mark[3])
+# the sign of a coin is drawn as triangles of one texture: more coins are seen with a greater distance, in every picture, and effects stay within their 500 places
+$coins = foreach ($n in 'coins_near', 'coins_far', 'coins_all') { , @(Select-String "$dir\$n.log" -Pattern '^count at 2(?:1[0-6]0): (\d+) triangles, \d+ points, (\d+) effects' | ForEach-Object { , @([int]$_.Matches[0].Groups[1].Value, [int]$_.Matches[0].Groups[2].Value) }) }
+$fewer = @(0..3 | Where-Object { $coins[1][$_][0] -lt $coins[0][$_][0] - 10 -or $coins[2][$_][0] -lt $coins[0][$_][0] - 10 }).Count
+Check "render distance: no coin seen on the console is missing when it is set higher ($(($coins | ForEach-Object { ($_ | ForEach-Object { $_[0] }) -join ' ' }) -join ' / '))" ($coins[0].Count -eq 4 -and $coins[2].Count -eq 4 -and $coins[0][0][0] -gt 60 -and $coins[1][0][0] -gt $coins[0][0][0] -and -not $fewer -and ($coins[2] | ForEach-Object { $_[1] } | Measure-Object -Maximum).Maximum -lt 450)
 Check 'holding a target is play, not a scene to be skipped' (-not (Select-String "$dir\target.log" -Pattern '^scene begins at 1[5-9]\d\d' -Quiet))
 $t = "$dir\tutorial\Wld1Lv1_2700.png"; $h = "$dir\hint\Wld1Lv1_1890.png"
 Check 'the first lesson about targets asks for the right stick, above and in the text, and for no other' ((Colour $t 0.5 0.15 0.7 0.3 $blue) -gt 5 -and (Colour $t 0.3 0.75 0.5 0.95 $blue) -gt 0.5 -and (Colour $t 0 0 1 1 $red) -lt 0.02)

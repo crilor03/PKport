@@ -369,8 +369,21 @@ void trace() {
             (unsigned long long)g_at_state[0x47], (unsigned long long)g_at_state[0x42], (unsigned long long)g_at_state[6], (unsigned long long)g_at_state[0x4c], (unsigned long long)g_at_state[0x46], "");
 }
 
+u64 g_counted;                                              // a texture, for tests: how much of it is on the screen
+u32 g_count;
+float g_count_area;
+void count() {
+    for (size_t i = 0; i + 2 < g_batch.size(); i += 3) {
+        const Vertex *v = &g_batch[i];
+        const float x = (v[0].x + v[1].x + v[2].x) / 3, y = (v[0].y + v[1].y + v[2].y) / 3;
+        if (x < 0 || x > 640 || y < 0 || y > 448) continue;
+        g_count++;
+        g_count_area += std::fabs((v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y)) / 2;
+    }
+}
 void flush() {
     if (g_trace && !g_batch.empty()) trace();
+    if (g_counted && g_state.texture == g_counted) count();
     if (!g_batch.empty()) { record(g_state, g_batch.data(), (u32)g_batch.size()); g_draw_calls++; g_triangles += g_batch.size() / 3; }
     g_batch.clear();
 }
@@ -1066,6 +1079,8 @@ void scene_vblank() {
         g_frames++;
     });
 }
+void scene_count(u64 texture) { g_counted = texture; }
+void scene_counted(u32& triangles, float& area) { gfx_finish(); triangles = g_count; area = g_count_area; g_count = 0; g_count_area = 0; }
 void scene_trace(const char* path) {
     gfx_finish();
     flush();

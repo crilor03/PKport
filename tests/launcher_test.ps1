@@ -53,11 +53,11 @@ $p1 = Start-Launcher $launcher $m 'mods' @(
 # --- saves: a card made by the game itself
 $s = New-Root 'saves' -Data
 if ($Sample) { New-Item -ItemType Directory -Force "$s\saves\memcard1" | Out-Null; Copy-Item $Sample "$s\saves\memcard1" -Recurse }
-$with = @('click nav:saves', 'see NEW CARD')
+$with = @('click nav:saves', 'see NEW SAVE')
 if ($Sample) { $with += @('see A--', 'see Level 1-4', 'see 60/60', "shot $dir/saves.png", 'click card:backup', 'see a backup was made', 'see 1 game',
-    "export $dir/out.zip", 'wait exported to out.zip', "import $dir/out.zip", 'wait imported as a new card', 'see PK 2',
+    "export $dir/out.zip", 'wait exported to out.zip', "import $dir/out.zip", 'wait imported as a new save', 'see PK 2',
     'click card:memcard1', 'click backup:0:restore', 'see Restore this backup?', "shot $dir/restore.png", 'click dialog0', 'see is back in place',
-    'click card:delete', 'see A backup stays', 'click dialog1', 'click card:memcard2', 'blocked nothing', 'click card:use', 'see The next game starts with this card', 'blocked card:use',
+    'click card:delete', 'see A backup stays', 'click dialog1', 'click card:memcard2', 'blocked nothing', 'click card:use', 'see The next game starts with this save', 'blocked card:use',
     'click card:delete', 'click dialog0', 'see a copy stays in saves/backups/memcard2') }
 $with += @("import $dir/not-a-mod.zip", 'wait The save was not imported', 'click dialog0',
     'click saves:new', 'key Backspace', 'key Backspace', 'key Backspace', 'key Backspace', 'type Prova è', "shot $dir/new_card.png", 'key Return', 'see Prova è', 'click card:rename', 'type  2', 'click dialog0', 'see Prova è 2')

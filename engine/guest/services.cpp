@@ -11,6 +11,7 @@
 #include <deque>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -309,7 +310,8 @@ void hle_libc_printf(Ctx& c) {
     }
     hle_printf(c);
 }
-void hle_list_ready(Ctx&) { camera_picture(); gfx_list_ready(); }
+static u64 g_pictures;                          // drawn so far
+void hle_list_ready(Ctx&) { g_pictures++; camera_picture(); gfx_list_ready(); }
 void hle_rpc_bind(Ctx& c) {
     wr<u32>(arg(c, 0) + 36, arg(c, 1));         // the server field doubles as our service id
     ret(c, 0);
@@ -355,16 +357,61 @@ void hle_new_action(Ctx& c) {                   // (object in the scene, state w
     left_out[who] = wanted;
     c.r[5].sd[0] = (s32)after;
 }
-// Each object has a distance beyond which the engine stops it, to save time: green coins stand still 30 units from the
-// camera. The scenery has no such limit. Whatever can fight (more hit points than the few every thing has) keeps its own
-// distance, or enemies would wake up earlier than their level intends.
+// Each object has a distance beyond which the engine stops it, to save time, and many have one beyond which it is not even
+// drawn: green coins fade 25 units from the camera and are gone at 30. The setting stretches both, since a coin swells and
+// shrinks as it moves, and one kept moving at the edge went in and out of view. The scenery has no such limits. Whatever can
+// fight (more hit points than the few every thing has) keeps its distances, or enemies would wake earlier than their level
+// intends.
 static float g_distance = 1;                    // times the game's own; 0: no limit
+struct Beyond { u64 picture; float by; };        // awake although the console would have stopped it: by how much
+static std::map<u32, Beyond> g_beyond;          // by standard data
 void world_distance(float times) { g_distance = times; }
 void hle_far_limit(Ctx& c) {                    // (the object's standard data) -> limit; also asked by scripts, who get their own number
     constexpr u32 kTooFar = 0x1ab978;           // the place that compares it
     const u32 a = c.r[4].uw[0], limit = rd<u8>(a + 0x37);
     const bool mine = c.r[31].uw[0] == kTooFar && rd<u8>(a + 0x1d) < 5;
     c.r[2].sd[0] = !mine ? (s32)limit : g_distance > 0 ? (s32)((float)limit * g_distance) : 1 << 20;
+    if (!mine || g_distance == 1) return;
+    const u32 sp = c.r[29].uw[0];               // the caller's: how far apart they are along each axis. It asks for each camera or hero in turn
+    const float by = rd<float>(sp + 0x64) + rd<float>(sp + 0x68) + rd<float>(sp + 0x6c) - (float)limit;
+    Beyond& b = g_beyond[a];
+    b = {g_pictures, b.picture == g_pictures ? std::min(b.by, by) : by};
+}
+static float beyond(u32 object) {               // by how much an object is farther than what the console keeps moving; 0 if it is not
+    const auto b = g_beyond.find(rd<u32>(rd<u32>(object + 4) + 4));
+    return b != g_beyond.end() && g_pictures - b->second.picture < 3 ? std::max(b->second.by, 0.0f) : 0;
+}
+static void drawn_until(Ctx& c, u32 at, u32 asked_from) {       // (object) -> distance; scripts get the game's own
+    const u32 data = rd<u32>(rd<u32>(c.r[4].uw[0] + 4) + 4), limit = data ? rd<u8>(data + at) : at == 0x2a ? 70 : 80;
+    const bool mine = data && c.r[31].uw[0] == asked_from && rd<u8>(data + 0x1d) < 5;
+    c.r[2].sd[0] = !mine ? (s32)limit : (s32)((float)limit * (g_distance > 0 ? g_distance : 1000));
+}
+void hle_shown_until(Ctx& c) { drawn_until(c, 0x2b, 0x135d84); }
+void hle_fades_from(Ctx& c) { drawn_until(c, 0x2a, 0x135dbc); }
+bool hle_shadow_refused(Ctx& c) { return g_distance != 1 && rd<u32>(c.r[5].uw[0]) == 2 && beyond(c.r[5].uw[0]) > 0; }
+// Glows, trails, sparks and shots share 500 places in the engine, and a green coin keeps fifty of them busy. Things that
+// are awake only because of the greater distance get theirs last, the nearest first, while few others need any; the rest
+// move without them, as those beyond the console's distance never had any.
+bool hle_effect_refused(Ctx& c) {
+    constexpr u32 kFromScript = 0x2495d4, kMakers = 7;
+    static u64 picture;
+    static std::map<u32, float> makers;         // who made effects in this picture, and by how much too far away
+    static std::set<u32> chosen;
+    if (g_distance == 1 || c.r[31].uw[0] != kFromScript) return false;
+    if (picture != g_pictures) {
+        std::vector<std::pair<float, u32>> away;
+        for (auto& [who, by] : makers) if (by > 0) away.push_back({chosen.count(who) ? by * 0.8f : by, who});      // who has them keeps them, unless clearly farther
+        const size_t close = makers.size() - away.size(), room = close < kMakers ? kMakers - close : 0;
+        std::sort(away.begin(), away.end());
+        chosen.clear();
+        for (size_t i = 0; i < std::min(room, away.size()); i++) chosen.insert(away[i].second);
+        makers.clear();
+        picture = g_pictures;
+    }
+    const u32 who = rd<u32>(c.r[28].uw[0] - 0x71a8);
+    const float by = beyond(who);
+    makers[who] = by;
+    return by > 0 && !chosen.count(who);
 }
 void hle_frustum(Ctx& c) {
     const float wide = g_flat_map ? 1 : render_widening(), margin = render_margin();

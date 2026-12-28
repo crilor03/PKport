@@ -122,7 +122,7 @@ void App::play_corner() {
         std::string card = saved.get("save_card");
         if (card == "memcard1") card = "PK";      // the name it gets when it is made
         for (auto& x : cards) if (x.id == saved.get("save_card")) card = x.title;
-        more = std::string(tr("Memory card: ", "Memory card: ")) + card + "  \u00b7  " + (on == 0 ? std::string(tr("No mods in use", "Nessun mod in uso")) : on == 1 ? std::string(tr("1 mod in use", "1 mod in uso")) : std::to_string(on) + tr(" mods in use", " mod in uso"));
+        more = std::string(tr("Save slot: ", "Slot di salvataggio: ")) + card + "  \u00b7  " + (on == 0 ? std::string(tr("No mods in use", "Nessun mod in uso")) : on == 1 ? std::string(tr("1 mod in use", "1 mod in uso")) : std::to_string(on) + tr(" mods in use", " mod in uso"));
     }
     if (const std::string p = art_progress(); !p.empty()) more = p;
     if (note_left > 0) {
@@ -307,22 +307,22 @@ void App::saves_page() {
     head(tr("SAVES", "SALVATAGGI"), r.x, r.y + 6, 28, yellow);
     const float right = r.x + r.w;
     if (ui.button("saves:import", {right - 180, r.y, 180, 40}, tr("IMPORT", "IMPORTA"), true, blue)) choose(Pick::SaveIn);
-    if (ui.button("saves:new", {right - 392, r.y, 200, 40}, tr("NEW CARD", "NUOVA SCHEDA"))) {
+    if (ui.button("saves:new", {right - 422, r.y, 230, 40}, tr("NEW SAVE", "NUOVO SALVATAGGIO"))) {
         entry = "PK " + std::to_string(cards.size() + 1);
-        ask({tr("New memory card", "Nuova memory card"), tr("Give it a name. Each card holds up to eight games.", "Dalle un nome. Ogni scheda contiene fino a otto partite."),
+        ask({tr("New save", "Nuovo salvataggio"), tr("Give it a name. Each save holds up to eight games.", "Dagli un nome. Ogni salvataggio contiene fino a otto partite."),
              {{tr("Create", "Crea"), [this] {
                    std::string id, m;
                    if (!pk::Saves(root).create(entry, id, m)) { complain(tr("Not created", "Non creata"), local(m)); return; }
                    card_shown = id;
                    read_saves();
-                   tell(tr("The card was created. Choose \"Use this card\" to play with it.", "Scheda creata. Scegli \"Usa questa scheda\" per giocarci."));
+                   tell(tr("The save was created. Choose \"Use this save\" to play with it.", "Salvataggio creato. Scegli \"Usa questo salvataggio\" per giocarci."));
                }}, {tr("Cancel", "Annulla"), [] {}, blue}}, true});
     }
     const Rect in = {r.x, r.y + 58, r.w, r.h - 58};
     if (cards.empty()) {
         ui.panel(in, 0.8f);
-        head(tr("NO MEMORY CARD YET", "ANCORA NESSUNA MEMORY CARD"), in.x + in.w / 2, in.y + in.h * 0.4f, 26, white, Align::Center);
-        body(tr("One is made for you the first time you play. You can also create or import one now.", "Ne viene creata una al primo avvio del gioco. Puoi anche crearne o importarne una adesso."), {in.x + in.w / 2 - 300, in.y + in.h * 0.52f, 600, 0}, 17, soft, Align::Center);
+        head(tr("NO SAVE YET", "ANCORA NESSUN SALVATAGGIO"), in.x + in.w / 2, in.y + in.h * 0.4f, 26, white, Align::Center);
+        body(tr("One is made for you the first time you play. You can also create or import one now.", "Ne viene creato uno al primo avvio del gioco. Puoi anche crearne o importarne uno adesso."), {in.x + in.w / 2 - 300, in.y + in.h * 0.52f, 600, 0}, 17, soft, Align::Center);
         return;
     }
     const float lw = in.w * 0.38f;
@@ -339,7 +339,7 @@ void App::saves_page() {
         const bool used = x.id == saved.get("save_card");
         body(x.title, {row.x + 18, row.y + 12, row.w - (used ? 130.0f : 36.0f), 28}, 19, used ? yellow : white, Align::Left, true, true);
         if (used) { c.icon(Icon::Check, row.x + row.w - 88, row.y + 26, 18, bright, 2.6f); body(tr("in use", "in uso"), {row.x + row.w - 74, row.y + 12, 64, 28}, 14.5f, bright, Align::Left, true, true); }
-        const std::string s = !x.problem.empty() ? tr("Damaged save", "Salvataggio danneggiato") : !x.used ? tr("Empty", "Vuota")
+        const std::string s = !x.problem.empty() ? tr("Damaged save", "Salvataggio danneggiato") : !x.used ? tr("Empty", "Vuoto")
                             : std::to_string(x.games.size()) + (x.games.size() == 1 ? tr(" game", " partita") : tr(" games", " partite")) + "  \u00b7  " + x.time;
         body(s, {row.x + 18, row.y + 42, row.w - 36, 22}, 14.5f, x.problem.empty() ? soft : red, Align::Left, false, true);
     }
@@ -352,17 +352,17 @@ void App::card_details(Rect r, const pk::Card& x) {
     ui.panel(r);
     const float left = r.x + 22, w = r.w - 44;
     const bool used = x.id == saved.get("save_card");
-    head(x.title, left, r.y + 20, 24, yellow, Align::Left, w - 230);
-    if (ui.button("card:use", {left + w - 210, r.y + 12, 210, 38}, used ? tr("IN USE", "IN USO") : tr("USE THIS CARD", "USA QUESTA SCHEDA"), !used && !running())) {
+    head(x.title, left, r.y + 20, 24, yellow, Align::Left, w - 290);
+    if (ui.button("card:use", {left + w - 270, r.y + 12, 270, 38}, used ? tr("IN USE", "IN USO") : tr("USE THIS SAVE", "USA QUESTO SALVATAGGIO"), !used && !running())) {
         draft = saved;
         draft.set("save_card", x.id);
-        if (apply()) tell(tr("The next game starts with this card.", "La prossima partita userà questa scheda."));
+        if (apply()) tell(tr("The next game starts with this save.", "Il gioco partirà con questo salvataggio."));
     }
     float y = r.y + 62;
     const float half = (r.h - 170) * 0.55f;
     // games on it
     if (!x.problem.empty()) body(local(x.problem) + ". " + tr("Restore a backup to use it again.", "Ripristina una copia per usarlo di nuovo."), {left, y, w, 0}, 16, red, Align::Left, true);
-    else if (x.games.empty()) body(tr("Nothing has been saved on this card yet.", "Su questa scheda non c'è ancora nessun salvataggio."), {left, y, w, 0}, 16, soft);
+    else if (x.games.empty()) body(tr("Nothing has been saved here yet.", "Qui non c'è ancora nessun salvataggio."), {left, y, w, 0}, 16, soft);
     else {
         const float rw = (w - 12) / 2, rh = 46;
         const Rect in = ui.scroll("games", {left, y, w, half}, (float)((x.games.size() + 1) / 2) * (rh + 6));
@@ -392,7 +392,7 @@ void App::card_details(Rect r, const pk::Card& x) {
             const std::string id = "backup:" + std::to_string(i);
             body(b.time + "  \u00b7  " + (b.content.games.size() == 1 ? tr("1 game", "1 partita") : std::to_string(b.content.games.size()) + tr(" games", " partite")) + (b.automatic ? tr("  \u00b7  automatic", "  \u00b7  automatica") : ""), {left, ry, w - 270, 34}, 15, white, Align::Left, false, true);
             if (ui.button(id + ":restore", {left + w - 262, ry + 2, 142, 30}, tr("RESTORE", "RIPRISTINA")) && !in_use(x.id))
-                ask({tr("Restore this backup?", "Ripristinare questa copia?"), b.time + "\n" + tr("It takes the place of what is on the card now. A backup of that is kept.", "Prende il posto di ciò che è ora sulla scheda, di cui resta una copia di sicurezza."),
+                ask({tr("Restore this backup?", "Ripristinare questa copia?"), b.time + "\n" + tr("It takes the place of what is in this save now. A backup of that is kept.", "Prende il posto di ciò che è ora in questo salvataggio, di cui resta una copia di sicurezza."),
                      {{tr("Restore", "Ripristina"), [this, id = x.id, b] { std::string m; const bool ok = pk::Saves(root).restore(id, b, m); read_saves(); tell(local(m) + ".", !ok); }}, {tr("Cancel", "Annulla"), [] {}, blue}}});
             if (ui.button(id + ":delete", {left + w - 112, ry + 2, 108, 30}, tr("DELETE", "ELIMINA"), true, red))
                 ask({tr("Delete this backup?", "Eliminare questa copia?"), b.time + "\n" + tr("This cannot be undone.", "Non si può annullare."),
@@ -410,7 +410,7 @@ void App::card_details(Rect r, const pk::Card& x) {
              {{tr("Rename", "Rinomina"), [this, id = x.id] { if (!pk::Saves(root).rename(id, entry)) tell(tr("The name was not changed.", "Il nome non è stato cambiato."), true); read_saves(); }}, {tr("Cancel", "Annulla"), [] {}, blue}}, true});
     }
     if (ui.button("card:delete", {left + (bw + 12) * 3, yy, bw, 38}, tr("DELETE", "ELIMINA"), true, red) && !in_use(x.id))
-        ask({tr("Delete this card?", "Eliminare questa scheda?"), x.title + "\n" + (x.used ? tr("Its games leave this list. A backup stays in saves/backups.", "Le sue partite spariscono da questo elenco. Una copia resta in saves/backups.") : tr("It is empty.", "È vuota.")),
+        ask({tr("Delete this save?", "Eliminare questo salvataggio?"), x.title + "\n" + (x.used ? tr("Its games leave this list. A backup stays in saves/backups.", "Le sue partite spariscono da questo elenco. Una copia resta in saves/backups.") : tr("It is empty.", "È vuoto.")),
              {{tr("Delete", "Elimina"), [this, id = x.id] {
                    std::string m;
                    const bool ok = pk::Saves(root).remove(id, m);
@@ -513,7 +513,7 @@ void App::setting_rows(Rect r) {
     } else if (tab == 1) {
         pick("render_scale", tr("Detail", "Dettaglio"), tr("Times the console's 640 × 448", "Volte la risoluzione della console, 640 × 448"), {{"auto", tr("As the window", "Come la finestra")}, {"1", tr("1× (as the console)", "1× (come la console)")}, {"2", "2×"}, {"3", "3×"}, {"4", "4×"}, {"6", "6×"}, {"8", "8×"}});
         pick("texture_filter", tr("Textures", "Texture"), tr("Clearer keeps distant surfaces sharp", "Più nitide anche in lontananza"), {{"original", tr("As the console", "Come la console")}, {"sharp", tr("Clearer", "Più nitide")}, {"pixel", tr("Visible pixels", "Pixel visibili")}});
-        pick("view_distance", tr("Render distance", "Distanza di rendering"), tr("How far away coins and objects keep moving", "Fin dove monete e oggetti continuano a muoversi"), {{"1", tr("As the console", "Come la console")}, {"2", tr("2× farther", "2× più lontano")}, {"4", tr("4× farther", "4× più lontano")}, {"0", tr("No limit", "Senza limite")}});
+        pick("view_distance", tr("Render distance", "Distanza di rendering"), tr("How far away coins and objects are seen and keep moving", "Fin dove monete e oggetti si vedono e si muovono"), {{"1", tr("As the console", "Come la console")}, {"2", tr("2× farther", "2× più lontano")}, {"4", tr("4× farther", "4× più lontano")}, {"0", tr("No limit", "Senza limite")}});
         flag("tv_softness", tr("Television softness", "Morbidezza da televisore"), tr("The console mixes each line with the next", "La console mescola ogni riga con la successiva"));
         flag("videos", tr("Films", "Filmati"), tr("Off skips the opening and closing films", "No salta i filmati iniziali e finali"));
     } else if (tab == 7) {

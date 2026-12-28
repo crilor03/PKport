@@ -14,6 +14,8 @@ bool scene_save(const char* png);
 bool scene_pixels(u32& w, u32& h, std::vector<u32>& rgba);     // tests: the same, not saved
 void scene_log_motions(bool on);                               // tests: what was not recognised, or might be something else
 void scene_trace(const char* path);                            // starts a draw list, or ends it with null
+void scene_count(u64 texture);                                // tests: how much of this texture is drawn on the screen
+void scene_counted(u32& triangles, float& area);              // since the last question
 u64 scene_shown();                                             // pictures presented so far
 void scene_report();
 bool scene_playing();                                                        // the panel with the hero's health was in the last picture

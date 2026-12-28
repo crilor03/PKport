@@ -22,6 +22,10 @@
 23b870     +hle_camera_reads   # script function PAD2_ReadAnalogJoystickMarioMode: the hero listens to the stick
 15a4f0     +hle_camera_steer    # engine: front axis of a matrix; one caller is about to compare it with where the stick points
 1aba40     hle_far_limit       # engine: distance beyond which an object is stopped
+1c9c90     hle_shown_until     # engine: distance beyond which an object is not drawn
+1c9c00     hle_fades_from      # engine: distance from which it fades
+138cc0     ?hle_shadow_refused # engine: gives an object one of the picture's ten shadows; not to things far away
+267760     ?hle_effect_refused # engine: makes one effect (glow, trail, spark); left out for some of the things far away
 1d0590     +hle_new_action     # engine: gives a figure a new state, and with it an animation
 209c50     +hle_camera_move    # engine camera: hands the wanted place and the speeds to the movement code
 281e90     hle_play_video      # plays a .PSS video

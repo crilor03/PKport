@@ -141,7 +141,7 @@ void App::update() {
     if (!game) return;
     if (stopping > 0 && (stopping += ui.dt) > 8) {
         stopping = 0;
-        ask({tr("The game does not answer", "Il gioco non risponde"), tr("It was asked to close and is still there. Closing it by force loses what has not been saved; the files on the memory card stay whole.", "Ha ricevuto la richiesta di chiudersi ma è ancora aperto. Chiuderlo con la forza fa perdere ciò che non è stato salvato; i file della memory card restano integri."),
+        ask({tr("The game does not answer", "Il gioco non risponde"), tr("It was asked to close and is still there. Closing it by force loses what has not been saved; what was saved before stays whole.", "Ha ricevuto la richiesta di chiudersi ma è ancora aperto. Chiuderlo con la forza fa perdere ciò che non è stato salvato; i salvataggi restano integri."),
              {{tr("Close by force", "Chiudi con la forza"), [this] { if (game) { SDL_KillProcess(game, true); pk::write_status(root, {"closed", "", ""}); } }, look::red}, {tr("Wait", "Attendi"), [] {}, look::blue}}});
     }
     if ((poll += ui.dt) < 0.25f) return;
@@ -295,7 +295,7 @@ void App::read_saves() {
 }
 bool App::in_use(const std::string& id) {
     if (!running() || id != saved.get("save_card")) return false;
-    complain(tr("The game is running", "Il gioco è in corso"), tr("This card is in use. Close the game first.", "Questa scheda è in uso. Prima chiudi il gioco."));
+    complain(tr("The game is running", "Il gioco è in corso"), tr("This save is in use. Close the game first.", "Questo salvataggio è in uso. Prima chiudi il gioco."));
     return true;
 }
 void App::import_save(const fs::path& p) {

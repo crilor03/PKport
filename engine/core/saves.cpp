@@ -140,7 +140,7 @@ std::vector<Backup> Saves::backups(const std::string& id) const {
     return out;
 }
 bool Saves::backup(const std::string& id, bool automatic, std::string& message) {
-    if (!good_card(id)) { message = "this is not a memory card"; return false; }
+    if (!good_card(id)) { message = "this is not a save of the game"; return false; }
     std::error_code e;
     if (!describe(folder(id)).used) { message = "there is no save to keep yet"; return false; }
     auto old = backups(id);
@@ -183,7 +183,7 @@ bool Saves::remove_backup(const Backup& b, std::string& message) {
 }
 bool Saves::remove(const std::string& id, std::string& message) {
     std::error_code e;
-    if (!good_card(id) || !fs::is_directory(folder(id), e)) { message = "this is not a memory card"; return false; }
+    if (!good_card(id) || !fs::is_directory(folder(id), e)) { message = "this is not a save of the game"; return false; }
     const bool used = describe(folder(id)).used;
     if (used && !backup(id, false, message)) return false;
     fs::remove_all(folder(id), e);
@@ -226,7 +226,7 @@ bool Saves::import_from(const fs::path& source, std::string& id, std::string& me
     if (!create("", id, message)) { fs::remove_all(work, e); return false; }
     if (!copy_card(found, folder(id) / kSave, message)) { fs::remove_all(work, e); return false; }
     fs::remove_all(work, e);
-    message = "imported as a new card";
+    message = "imported as a new save";
     return true;
 }
 } // namespace pk

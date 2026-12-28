@@ -136,6 +136,11 @@ Zoster beaten), weapon `0xD02DC8`, stars `0xD02D90`, `0xD02E1C` bit 1 end of the
   goes where the alpha has bit 7 and the shape does not. The alpha is written, not blended, and each sprite reads what the one before left.
 - Standard data of an object (`actor + 4`): hit points at `+1C`, `+29` bit 7 "too far", `+37` the distance for that (`0x1AB720`: sum of the three
   differences to a camera or hero; only for objects with a bit of `0x4C0000` set). Then its animation, script and movement rest. View: near 0.8, far 2048.
+- The same data has the distance from which an object fades (`+2A`) and is not drawn (`+2B`), used when bit 21 of `+20` is set (`0x135D7C`,
+  `0x135DB4`; sphere against the view: `0x19D0B0`). Green coins: 25 and 30. Their script (family `checkpoint`, state `KWN_St_checkact`)
+  runs while they are in view, turns them to the camera and makes four effects a picture.
+- Effects: 500 places of `0x90` bytes from `0x637320`, made by `0x267760`; when full, the oldest gives way (`0x271EF0`). A coin holds about
+  fifty. Shadows: ten a picture (`0x138CC0`). What lets light through is drawn from two lists of 20 (`0x1967D0`), by shape, not by object.
 - Buttons are bits + `0x1C` in the list of actions (`FIX`, file offset `0x1F7F78`): L2 is `Action_ChangeCible`, L1 `Action_Interface`, both unused; Triangle
   `Action_ActiveGadjet` leaves REX and closes messages. The target is at `0xCF17B4`.
 - A state (name at `+00`) has its animation at `+50` and the state that follows by itself at `+64`; `0x1D0590` sets one, from `0x2474C4` for

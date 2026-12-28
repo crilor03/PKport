@@ -319,6 +319,7 @@ int main(int argc, char** argv) {
         scene_prompt_set(1);
     }
     if (const char* d = getenv("PK_DISTANCE")) world_distance((float)atof(d));
+    if (const char* d = getenv("PK_COUNT")) scene_count(strtoull(d, nullptr, 16));       // a texture: says how much of it is drawn, and how many effects there are
     if (const char* b = getenv("PK_BUTTONS")) {             // 1 Xbox, 2 keyboard, 3 keyboard and mouse: the pictures the game shows, with the standard keys
         pk::Settings standard;
         standard.reset();
@@ -364,6 +365,13 @@ int main(int argc, char** argv) {
         words_vblank();
         if (!traces.empty() && n == traces[0]) scene_trace("temp/trace.txt");
         if (!traces.empty() && n == traces[0] + (traces.size() > 1 ? traces[1] : 4)) scene_trace(nullptr);
+        static const bool counting = getenv("PK_COUNT");
+        if (counting && n >= 1400 && n % 20 == 0) {
+            u32 triangles = 0, effects = 0; float area = 0;
+            scene_counted(triangles, area);
+            for (u32 i = 0; i < 500; i++) { const u32 kind = rd<u32>(0x637320 + 0x90 * i); effects += kind && kind != 0x60000000; }
+            printf("count at %llu: %u triangles, %.0f points, %u effects\n", (unsigned long long)n, triangles, area, effects);
+        }
         static u64 shown = 0;
         if (n % 300 == 0 && !shots.empty()) {
             static auto last = std::chrono::steady_clock::now();

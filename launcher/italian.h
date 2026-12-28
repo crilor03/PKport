@@ -56,7 +56,7 @@ inline const char* const kItalian[][2] = {
     {"the file could not be opened: a .zip exported from here was expected", "non è stato possibile aprire il file: serve uno .zip esportato da qui"},
     {"no save of this game was found in it", "non contiene un salvataggio di questo gioco"},
     {"the save in it is damaged", "il salvataggio che contiene è danneggiato"},
-    {"imported as a new card", "importato come nuova scheda"},
+    {"imported as a new save", "importato come nuovo salvataggio"},
     // installation
     {"The game has not been installed from your disc image yet.", "Il gioco non è ancora stato installato dalla tua immagine del disco."},
     {"The installed disc data is incomplete.", "I dati del disco installati sono incompleti."},
