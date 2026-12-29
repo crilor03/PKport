@@ -1,5 +1,5 @@
-# The two files for a release on GitHub, in the project's folder: PK-Port-<version>.zip, the package with the source beside it,
-# and PK-Port-<version>-source.zip alone. The source is what was committed last, so commit first; the package is the one in dist.
+# The two files for a release on GitHub, in the project's folder: PK-Port-<version>.zip, the package, and
+# PK-Port-<version>-source.zip. The source is what was committed last, so commit first; the package is the one in dist.
 # Refuses when anything of the disc, or the name of this computer's user, is found inside.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -37,11 +37,7 @@ foreach ($f in Get-ChildItem $work -Recurse -File) {
 }
 if ($bad) { Remove-Item $source -Confirm:$false; $bad; exit 1 }
 
-$folder = (Get-ChildItem "$work\package" -Directory | Select-Object -First 1).Name
-Copy-Item $source "$work\package\$folder"
 $zip = "$root\PK-Port-$version.zip"
-if (Test-Path $zip) { Remove-Item $zip -Confirm:$false }
-& $tar -a -cf $zip -C "$work\package" $folder
-if ($LASTEXITCODE) { exit 1 }
+Copy-Item $package $zip -Force
 Get-Item $zip, $source | ForEach-Object { "$($_.Name)  $([math]::Round($_.Length / 1MB, 1)) MB" }
-"checked $(@(Get-ChildItem $work -Recurse -File).Count) files: nothing of the disc, nothing private"
+"checked $(@(Get-ChildItem $work -Recurse -File).Count) files: no file of the disc, nothing private"
