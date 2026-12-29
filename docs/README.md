@@ -1,8 +1,5 @@
 # PK: Out of the Shadows, on PC
 
-I wanted to play *PK: Out of the Shadows* on a PC without an emulator. The game only ever came out on consoles, so this is
-an unofficial port of the PlayStation 2 version.
-
 It runs as a normal Windows program: the game's own code was translated so that a PC can run it directly, and everything
 around it (the picture, the sound, the controls, the launcher) was written new.
 
