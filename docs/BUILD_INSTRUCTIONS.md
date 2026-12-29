@@ -1,6 +1,7 @@
 # Build instructions
 
-All tools are portable and live in `D:\PKport\tools`. Python 3 is the only system tool used.
+All tools are portable and live in the folder `tools` of the project, wherever that is. Python 3 is the only system tool used. The source
+contains nothing of the game: the steps below take what they need from your own disc image.
 
 | Tool | Version | SHA-256 of the download |
 |---|---|---|
@@ -10,10 +11,10 @@ All tools are portable and live in `D:\PKport\tools`. Python 3 is the only syste
 | llvm-mingw | 20261215 ucrt x86_64 | `3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797` |
 | MAME (for `chdman`) | 0.289 | `a1aa7912168c9d1b05e611906bc21b8b9be3935822aead36d12a1da363150b7d` |
 
-Run these from `D:\PKport`. The first two are needed once; the first can also be done from the launcher.
+Run these from the project's folder, with your disc image in it. The first two are needed once; the first can also be done from the launcher.
 
 ```powershell
-tools\mame\chdman.exe extractcd -i disneyspkoutoftheshadows.chd -o assets\extracted\disc\game.cue -ob assets\extracted\disc\game.bin
+tools\mame\chdman.exe extractcd -i "your disc.chd" -o assets\extracted\disc\game.cue -ob assets\extracted\disc\game.bin
 ```
 
 ```powershell
@@ -50,7 +51,8 @@ Make `PKGame.exe`, `PK Launcher.exe` and the portable package in `dist`. It refu
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\scripts\package.ps1
 ```
 
-Then `tests\package_test.ps1` tries the package as a new player would.
+Then `tests\package_test.ps1` tries the package as a new player would, and `tools\scripts\github_zips.ps1` makes the two files for a
+release on GitHub from it and from the last commit.
 
 `boot_probe <executable> <disc> <card folder> [seconds] [buttons] [map]` runs without a window. Environment variables:
 `PK_SHOTS` (picture numbers to save), `PK_SHOT_DIR`, `PK_WAV` (raw 48 kHz sound), `PK_VIDEOS`, `PK_SPEED`, `PK_TRACE`
@@ -70,4 +72,4 @@ rcheevos 12.5.0 (MIT licence) goes in `third_party\rcheevos`: tag `v12.5.0` of
 
 SDL 3.4.22 (`SDL3-devel-3.4.22-mingw.zip`, SHA-256 `18ae5d4d6fd5ee3d2f1b1333d317f849a3e0ac4dc1c607e2d8adc20a652ad24f`,
 zlib licence) goes in `third_party\sdl3`.
-`build\generated` is derived from the game. Never distribute or commit it, or binaries built from it.
+`build\generated` is derived from the game's program: never commit it. So is `PKGame.exe`, which is built from it.

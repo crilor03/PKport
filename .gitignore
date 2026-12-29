@@ -16,6 +16,7 @@
 /third_party/
 /build/
 /dist/
+/*.zip
 !/src/pk.ico
 *.exe
 *.dll

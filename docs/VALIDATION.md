@@ -1,4 +1,4 @@
-# Final validation, 2026-12-28, version 0.22
+# Final validation, 2026-12-29, version 1.0.0
 
 "Automatic" means a test in `tests` that can be repeated. "By hand" means that only a person can settle it.
 
@@ -44,10 +44,10 @@
 | **Project** | | |
 | The CHD is untouched | Yes | SHA-256 `DCE24A3C...D051B2`, the same as on the first day |
 | The package works on its own | Yes | Unpacked in a new folder with a space and an accent in its name: installation from the disc image, pictures, PLAY up to the game's menu (`package_test.ps1`) |
-| No data of the game in the package, except the medallion as icon | Yes | `package.ps1` and `package_test.ps1`. `PKGame.exe` is derived from the game's program and must not be distributed |
+| No data of the game in the package | Yes | `package.ps1` and `package_test.ps1`. The programs in it wear an icon drawn for this project. `PKGame.exe` is derived from the game's program |
 
-## Why this is a release candidate
+## What 1.0.0 means
 
-The brief asks for a final program only when the game is finished and checked. Nothing known is broken or missing, but the open lines
-above cannot be settled by a machine. So the program is called 0.22, not 1.0. It becomes 1.0 when the story has been played through and a
-real achievement has been unlocked.
+It is the first version made for others. Nothing known is broken or missing, but the open lines above cannot be settled by a machine: the
+story has not been played by a person from start to end, and no achievement has been unlocked on the real site yet. Whoever does either
+is welcome to say how it went.

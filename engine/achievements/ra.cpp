@@ -82,7 +82,7 @@ const std::string& user_agent() {
         v.dwOSVersionInfoSize = sizeof v;
         if (auto f = (LONG(WINAPI*)(OSVERSIONINFOW*))(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")) f(&v);
         snprintf(os, sizeof os, " (Windows NT %lu.%lu) ", v.dwMajorVersion, v.dwMinorVersion);
-        return std::string("PK-OutOfTheShadows-PC/") + kEngineVersion + ".0" + os + clause;
+        return std::string("PK-OutOfTheShadows-PC/") + kEngineVersion + os + clause;
     }();
     return s;
 }

@@ -1,14 +1,14 @@
 # PK: Out of the Shadows - native PC port
 
-Unofficial, for personal use. The game's original program is translated ahead of time into a native 64-bit Windows program,
+Unofficial. The game's original program is translated ahead of time into a native 64-bit Windows program,
 with a Direct3D 11 renderer, its own sound, and a launcher. No emulator is used.
 
-**State: release candidate 0.22.** Everything is built and passes the automatic tests, but two things still need a person:
+**Version 1.0.0.** Everything is built and passes the automatic tests, but two things have not been tried by a person yet:
 playing the story from start to end, and a first unlock on the RetroAchievements site with a real account. See `VALIDATION.md`.
 
 ## Start
 
-1. Start `PK Launcher.exe`.
+1. Download `PK-Port-1.0.0.zip` from the releases, unpack it, and start `PK Launcher.exe`.
 2. The first time, choose your own disc image (CHD) of the American version, SLUS-20478. It is checked and copied; the image is only read.
    About a minute later the launcher has also made its pictures from it.
 3. Press PLAY.
@@ -55,7 +55,7 @@ The launcher changes these. They are kept in `config\game.ini`:
 | `button_prompts` | `auto`, `xbox`, `keyboard` or `console` |
 | `videos`, `volume_...`, `stick_dead_zone`, `rumble`, `mouse...`, `key_...`, `pad_...` | Videos, sound, controls |
 | `achievements` | `1`: they unlock while playing, on this computer; also on the site after a login in the launcher. ERASE ALL, on the same page of the launcher, locks them all again |
-| `save_card`, `dump_assets`, `language` | Card in use, copies for making mods, language of the launcher |
+| `save_card`, `dump_assets`, `language` | Save in use, copies for making mods, language of the launcher |
 
 ## Known differences from the console
 
@@ -72,4 +72,6 @@ Reverb is not a difference, although earlier versions of this page said so: the 
 
 More: `MODDING_GUIDE.md`, `SAVE_SYSTEM.md`, `RETROACHIEVEMENTS.md`, `THIRD_PARTY.md`; for developers `BUILD_INSTRUCTIONS.md`.
 
-You need your own disc. No data of the game is included. `PKGame.exe` is derived from the game's program: do not distribute it.
+You need your own disc: no disc image, level, sound, film or picture of the game is included, here or in the package.
+`PKGame.exe` is made by translating the game's own program and is derived from it. PK: Out of the Shadows belongs to its owners
+(Disney, Ubisoft). This project is not connected with them, with Sony or with RetroAchievements.

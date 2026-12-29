@@ -14,13 +14,17 @@ $mb = [math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB, 1)
 Check "the package has what it needs ($($files.Count) files, $mb MB)" (-not ('PK Launcher.exe', 'PKGame.exe', 'SDL3.dll', 'tools\mame\chdman.exe', 'config\game.ini', 'mods\README.txt', 'docs\README.md', 'docs\VALIDATION.md', 'licenses\SDL3.txt', 'licenses\rcheevos.txt', 'licenses\MAME chdman.txt', 'READ ME FIRST.txt' | Where-Object { -not (Test-Path "$p\$_") }))
 $own = @{}
 Get-ChildItem assets\extracted\files -Recurse -File | ForEach-Object { $own[(Get-FileHash $_.FullName -Algorithm MD5).Hash] = 1 }
-Check 'no file of the disc is inside, and no picture but the programs'' icon' (-not ($files | Where-Object { $own.ContainsKey((Get-FileHash $_.FullName -Algorithm MD5).Hash) -or $_.Extension -in '.png', '.wav', '.token' }))
+Check 'no file of the disc is inside, and no picture' (-not ($files | Where-Object { $own.ContainsKey((Get-FileHash $_.FullName -Algorithm MD5).Hash) -or $_.Extension -in '.png', '.wav', '.token' }))
 $program = Get-ChildItem assets\extracted\files -Filter 'SLUS_204.78' | ForEach-Object { [IO.File]::ReadAllBytes($_.FullName) }
 $game = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("$p\PKGame.exe"))
 $latin = [Text.Encoding]::GetEncoding(28591)
 $shared = 0
 for ($o = 0x1000; $o + 4096 -lt $program.Length; $o += 65536) { $piece = $latin.GetString($program, $o, 256); if (($piece.ToCharArray() | Select-Object -Unique).Count -gt 40 -and $game.Contains($piece)) { $shared++ } }
 Check 'the game''s original program is not inside PKGame.exe' ($shared -eq 0)
+# the largest picture of an icon file, as it lies inside a program
+function Find-Icon($program, $icon) { $b = [IO.File]::ReadAllBytes($icon); $best = 0, 0; for ($i = 0; $i -lt [BitConverter]::ToUInt16($b, 4); $i++) { $n = [BitConverter]::ToInt32($b, 14 + 16 * $i); if ($n -gt $best[0]) { $best = $n, [BitConverter]::ToInt32($b, 18 + 16 * $i) } }; $program.Contains($latin.GetString($b, $best[1], $best[0])) }
+$own_icon = foreach ($f in 'PKGame.exe', 'PK Launcher.exe') { $x = $latin.GetString([IO.File]::ReadAllBytes("$p\$f")); (Find-Icon $x src\pk.ico) -and (-not (Test-Path build\pk.ico) -or -not (Find-Icon $x build\pk.ico)) }
+Check 'the programs in the package have the project''s own icon, not the game''s medallion' ($own_icon -notcontains $false)
 $chd = Get-ChildItem $root -Filter *.chd | Select-Object -First 1
 $before = $chd.LastWriteTimeUtc
 $open = [bool](Get-Process PKGame, pk_game_dev -ErrorAction SilentlyContinue)

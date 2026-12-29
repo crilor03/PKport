@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0 - 2026-12-29
+
+- The first version made to be published. The game is the same as 0.22.
+- The programs of the package have an icon drawn for this project; those built at home still wear the medallion of the player's own disc.
+
 ## 0.22 - 2026-12-29
 
 - Render distance: coins and other things are now also *seen* farther away, not only kept moving. The game leaves out a coin 30 units from the
