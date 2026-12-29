@@ -20,4 +20,4 @@
 What milestone 10 proves and what it does not: `tests/playthrough.txt` carries the hero to each exit and marks fights as
 won. The paths between start and exit were exercised only by a random automatic player, which does not get far. Puzzles,
 platforms and complete fights still need a person.
-The launcher follows the sketch in `reference/layout_PK.png`. 
+The launcher follows a sketch made at the start. 
