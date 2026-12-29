@@ -3,7 +3,7 @@
 ## 1.0.0 - 2026-12-29
 
 - The first version made to be published. The game is the same as 0.22.
-- The programs of the package have an icon drawn for this project; those built at home still wear the medallion of the player's own disc.
+- The documents and the package are written for other players too.
 
 ## 0.22 - 2026-12-29
 

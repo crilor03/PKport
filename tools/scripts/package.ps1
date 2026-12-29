@@ -1,5 +1,4 @@
-# The last step: builds PKGame.exe and "PK Launcher.exe", puts them in dist and makes the portable package. The programs in the
-# package differ only in their icon, which is this project's own and not a picture of the game.
+# The last step: builds PKGame.exe and "PK Launcher.exe", puts them in dist and makes the portable package.
 # Refuses when the last full test run failed or is older than the sources.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -9,14 +8,15 @@ $passed = Get-Item "$root\logs\tests_passed.txt" -ErrorAction SilentlyContinue
 $newest = Get-ChildItem engine, launcher, src, tests -Recurse -File | Where-Object { $_.Name -ne 'package_test.ps1' -and $_.Extension -notin '.in', '.ico' } | Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not $passed -or $passed.LastWriteTime -lt $newest.LastWriteTime) { "Run tests\run_all.ps1 first: no passed run is newer than $($newest.Name)."; exit 1 }
 
-foreach ($kind in 'release', 'public') { & "$PSScriptRoot\build.ps1" -Target $kind; if ($LASTEXITCODE) { exit 1 } }
+& "$PSScriptRoot\build.ps1" -Target release
+if ($LASTEXITCODE) { exit 1 }
 $out = "$root\dist"
 $stage = "$root\temp\package\PK Port $version"
 if (Test-Path "$root\temp\package") { Remove-Item "$root\temp\package" -Recurse -Force -Confirm:$false }
 foreach ($d in $out, $stage, "$stage\config", "$stage\mods", "$stage\saves", "$stage\tools\mame", "$stage\docs", "$stage\licenses") { New-Item -ItemType Directory -Force $d | Out-Null }
 
-$programs = 'PKGame.exe', 'PK Launcher.exe', 'SDL3.dll'
-Copy-Item ($programs | ForEach-Object { "$root\build\public\$_" }) $stage
+$programs = "$root\build\release\PKGame.exe", "$root\build\release\PK Launcher.exe", "$root\build\release\SDL3.dll"
+Copy-Item $programs $stage
 Copy-Item tools\mame\chdman.exe "$stage\tools\mame"
 foreach ($f in 'README', 'MODDING_GUIDE', 'SAVE_SYSTEM', 'RETROACHIEVEMENTS', 'THIRD_PARTY', 'VALIDATION', 'CHANGELOG') { Copy-Item "docs\$f.md" "$stage\docs" }
 Copy-Item third_party\sdl3\SDL3-3.4.22\LICENSE.txt "$stage\licenses\SDL3.txt"
@@ -38,7 +38,7 @@ PK Port $version - unofficial
 Needs Windows 10 or 11, 64 bit, a graphics card with Direct3D 11 and about 1.5 GB of free space.
 Windows may warn about an unknown publisher, because the programs are not signed.
 
-No disc image, sound, level, film or picture of the game is in this package. PKGame.exe was made by translating the game's own program
+No disc image, sound, level or film of the game is in this package, and of its pictures only the PK logo, as icon. PKGame.exe was made by translating the game's own program
 and is derived from it. PK: Out of the Shadows belongs to its owners (Disney, Ubisoft); this project is not connected with them.
 
 ------------------------------------------------------------------------------------------
@@ -51,7 +51,7 @@ and is derived from it. PK: Out of the Shadows belongs to its owners (Disney, Ub
 Servono Windows 10 o 11 a 64 bit, una scheda video con Direct3D 11 e circa 1,5 GB liberi.
 Windows potrebbe avvisare che l'autore $([char]0xE8) sconosciuto, perch$([char]0xE9) i programmi non sono firmati.
 
-In questo pacchetto non ci sono immagini del disco, suoni, livelli, filmati o immagini del gioco. PKGame.exe nasce dalla traduzione del
+In questo pacchetto non ci sono immagini del disco, suoni, livelli o filmati del gioco e, delle sue immagini, solo il logo PK come icona. PKGame.exe nasce dalla traduzione del
 programma originale e ne deriva. PK: Out of the Shadows appartiene ai suoi proprietari (Disney, Ubisoft); questo progetto non $([char]0xE8) legato a loro.
 "@, (New-Object Text.UTF8Encoding $true))
 # Settings as they are at the start, written by the program itself.
@@ -69,5 +69,5 @@ if (Test-Path $zip) { Remove-Item $zip -Confirm:$false }
 & "$env:SystemRoot\System32\tar.exe" -a -cf $zip -C "$root\temp\package" "PK Port $version"
 if ($LASTEXITCODE) { exit 1 }
 # In dist itself the programs use the data, saves and mods of the project folder around them.
-Copy-Item ($programs | ForEach-Object { "$root\build\release\$_" }) $out -Force
+Copy-Item $programs $out -Force
 "dist: $((Get-ChildItem $out -File | ForEach-Object { "$($_.Name) ($([math]::Round($_.Length / 1MB, 1)) MB)" }) -join ', ')"

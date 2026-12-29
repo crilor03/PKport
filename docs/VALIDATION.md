@@ -44,7 +44,7 @@
 | **Project** | | |
 | The CHD is untouched | Yes | SHA-256 `DCE24A3C...D051B2`, the same as on the first day |
 | The package works on its own | Yes | Unpacked in a new folder with a space and an accent in its name: installation from the disc image, pictures, PLAY up to the game's menu (`package_test.ps1`) |
-| No data of the game in the package | Yes | `package.ps1` and `package_test.ps1`. The programs in it wear an icon drawn for this project. `PKGame.exe` is derived from the game's program |
+| No data of the game in the package, except the PK logo as icon | Yes | `package.ps1` and `package_test.ps1`. `PKGame.exe` is derived from the game's program |
 
 ## What 1.0.0 means
 

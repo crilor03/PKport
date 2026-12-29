@@ -72,6 +72,7 @@ Reverb is not a difference, although earlier versions of this page said so: the 
 
 More: `MODDING_GUIDE.md`, `SAVE_SYSTEM.md`, `RETROACHIEVEMENTS.md`, `THIRD_PARTY.md`; for developers `BUILD_INSTRUCTIONS.md`.
 
-You need your own disc: no disc image, level, sound, film or picture of the game is included, here or in the package.
+You need your own disc: no disc image, level, sound or film of the game is included, here or in the package, and of its pictures
+only the PK logo, as icon of the programs in the package.
 `PKGame.exe` is made by translating the game's own program and is derived from it. PK: Out of the Shadows belongs to its owners
 (Disney, Ubisoft). This project is not connected with them, with Sony or with RetroAchievements.
