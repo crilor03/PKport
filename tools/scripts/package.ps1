@@ -18,7 +18,7 @@ foreach ($d in $out, $stage, "$stage\config", "$stage\mods", "$stage\saves", "$s
 $programs = "$root\build\release\PKGame.exe", "$root\build\release\PK Launcher.exe", "$root\build\release\SDL3.dll"
 Copy-Item $programs $stage
 Copy-Item tools\mame\chdman.exe "$stage\tools\mame"
-foreach ($f in 'README', 'MODDING_GUIDE', 'SAVE_SYSTEM', 'RETROACHIEVEMENTS', 'THIRD_PARTY', 'VALIDATION', 'CHANGELOG') { Copy-Item "docs\$f.md" "$stage\docs" }
+foreach ($f in 'README', 'SETTINGS', 'MODDING_GUIDE', 'SAVE_SYSTEM', 'RETROACHIEVEMENTS', 'THIRD_PARTY', 'VALIDATION', 'CHANGELOG') { Copy-Item "docs\$f.md" "$stage\docs" }
 Copy-Item third_party\sdl3\SDL3-3.4.22\LICENSE.txt "$stage\licenses\SDL3.txt"
 Copy-Item third_party\rcheevos\LICENSE "$stage\licenses\rcheevos.txt"
 Copy-Item tools\mame\COPYING "$stage\licenses\MAME chdman.txt"
